@@ -27,6 +27,29 @@ class CameraTitleRowTests(harness.CameraTitleRowTests):
 
 
 class CameraOwnershipTests(harness.CameraOwnershipTests):
+    def test_live_badge_names_the_applied_camera_transport(self):
+        pane, image = self._mount_pane()
+        model = harness.CameraModelDouble()
+        pane.setProperty("printerModel", model)
+        pane.setProperty("configured", True)
+        self._apply(pane, "http://127.0.0.1:59999/webcam", True)
+        image.setProperty("imageWidth", 640)
+        image.setProperty("imageHeight", 480)
+        badge = self.find(pane, "cameraLiveBadge")
+        label = self.find(pane, "cameraLiveBadgeText")
+        for web_rtc, snapshot, expected in (
+                ("", False, "Live · MJPEG"),
+                ("whep", False, "Live · WebRTC"),
+                ("go2rtc", False, "Live · WebRTC"),
+                ("creality", False, "Live · WebRTC"),
+                ("", True, "Live · Snapshot")):
+            with self.subTest(web_rtc=web_rtc, snapshot=snapshot):
+                image.setProperty("webRtcMode", web_rtc)
+                image.setProperty("snapshotMode", snapshot)
+                self.pump()
+                self.assertTrue(badge.property("visible"))
+                self.assertEqual(label.property("text"), expected)
+
     def test_web_rtc_negotiation_and_setup_are_not_restarted_by_watchdog(self):
         pane, image = self._mount_pane()
         model = harness.CameraModelDouble()

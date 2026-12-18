@@ -700,9 +700,7 @@ Item {
         }
 
         Rectangle {
-            // A red recording dot plus "Live"
-            // while the stream is genuinely
-            // live (the request).
+            // Label the applied transport only while the camera is live.
             id: cameraLiveBadge
             objectName: "cameraLiveBadge"
             visible: root.cameraControlLive
@@ -727,7 +725,7 @@ Item {
                 UM.Label {
                     id: liveLabel
                     objectName: "cameraLiveBadgeText"
-                    text: "Live"
+                    text: cameraImage.snapshotMode ? "Live · Snapshot" : (cameraImage.webRtcMode.length > 0 ? "Live · WebRTC" : "Live · MJPEG")
                     color: MoonrakerTheme.cameraLiveText
                     font: UM.Theme.getFont("small")
                 }
