@@ -13,6 +13,10 @@ processes. QML structure, Ruff, Cura package and Marketplace source verification
 and the installed library wheel checks also passed. Physical printer idle
 timeout behaviour remains to be confirmed on a printer.
 
+The canonical amd64 captures were regenerated after refreshing the available
+Ubuntu wget and Mesa pins. The light and dark repeatability runs passed for
+29 scenes per theme, and the committed-image comparison passed.
+
 ## Validation workflow
 
 Use `make all` for the complete local gate and `make coverage` for the coverage

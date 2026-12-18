@@ -3,6 +3,7 @@
 # Licensed under GNU GPLv3 (version 3 only); see LICENSE.
 #
 # Selected Git history (newest first; oldest and latest two content changes):
+# 2026-12-18 — 6.0.2: Refresh available Ubuntu wget and Mesa package pins.
 # 2026-10-12 Match capture X11 development pin to Ubuntu security runtime
 # 2026-10-06 Add custom toolheads and lighting for v5.2.0
 # 2026-09-08 Development tooling: pinned container, quality gates and the Makefile
@@ -30,12 +31,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         python3=3.14.3-0ubuntu2 \
         python3-pip=25.1.1+dfsg-1ubuntu2 \
         python3-venv=3.14.3-0ubuntu2 \
-        wget=1.25.0-2ubuntu4.4 \
+        wget=1.25.0-2ubuntu4.5 \
         fonts-dejavu-core=2.37-8build1 \
         libegl1=1.7.0-3 \
         libgl1=1.7.0-3 \
-        libegl-mesa0=26.0.8-1ubuntu0.3 \
-        libgl1-mesa-dri=26.0.8-1ubuntu0.3 \
+        libegl-mesa0=26.2.4-1ubuntu1~26.04.1 \
+        libgl1-mesa-dri=26.2.4-1ubuntu1~26.04.1 \
         libxkbcommon0=1.13.1-1 \
         qt6-declarative-dev-tools=6.10.2+dfsg-3 \
         shellcheck=0.11.0-2 \
