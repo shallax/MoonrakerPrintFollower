@@ -437,10 +437,11 @@ unsaved credentials; a probe must not reconfigure the live binding.
 | Monitor auxiliary, idle | 2500 ms |
 | Power | 5000 ms |
 | System | 10000 ms |
-| Endstops (one-shot query_endstops) | 10000 ms |
 | Discovery/static configuration | 30000 ms or explicit refresh |
 
 `MonitorData` alone applies Monitor timer policy.
+The Monitor does not query endstops. Klipper's endstop query can reset
+`idle_timeout` by synchronizing toolhead print time.
 
 `PollPolicy` is the delivery policy in both modes: in HTTP mode a tick issues
 the category's request; in websocket mode a tick drains that class's

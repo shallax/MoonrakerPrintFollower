@@ -3,6 +3,7 @@
 # Licensed under GNU GPLv3 (version 3 only); see LICENSE.
 #
 # Selected Git history (newest first; oldest and latest two content changes):
+# 2026-12-18 — 6.0.2: Remove the endstop polling category and cadence.
 # 2026-10-06 Add custom toolheads and lighting for v5.2.0
 # 2026-10-04 Harden local detection and add per-print mute and monitored regions
 # 2026-09-07 Establish shared Moonraker session and service runtime
@@ -24,7 +25,6 @@ class RequestCategory(str, Enum):
     AUXILIARY = "auxiliary"
     POWER = "power"
     SYSTEM = "system"
-    ENDSTOPS = "endstops"
     CONSOLE = "console"
     DISCOVERY = "discovery"
     COMMAND = "command"
@@ -46,7 +46,6 @@ class PollPolicy:
     auxiliary_idle_ms: int = 2500
     power_ms: int = 5000
     system_ms: int = 10000
-    endstops_ms: int = 10000
     console_ms: int = 1000
     console_idle_ms: int = 5000
     discovery_ms: int = 30000
@@ -85,8 +84,6 @@ class PollPolicy:
             return self.power_ms
         if category == RequestCategory.SYSTEM:
             return self.system_ms
-        if category == RequestCategory.ENDSTOPS:
-            return self.endstops_ms
         if category == RequestCategory.CONSOLE:
             # Live output matters while a print runs; an idle printer
             # does not need a store fetch every second (the domain

@@ -3,6 +3,7 @@
 # Licensed under GNU GPLv3 (version 3 only); see LICENSE.
 #
 # Selected Git history (newest first; oldest and latest two content changes):
+# 2026-12-18 — 6.0.2: Remove endstop polling failure coverage.
 # 2026-09-27 Render extrusion widths and retraction events and polish Monitor controls
 # 2026-09-27 Reduce layer-load overhead and split isolated test domains
 
@@ -124,22 +125,6 @@ class MonitorQtTests(harness.MonitorQtTests):
             self.qt.events()  # the publish coalescer flushes on the next turn
             self.assertEqual(model.consolePending, 3 - (i + 1))
         self.assertEqual(model.consolePending, 0)
-
-    def test_endstop_failed_poll_keeps_last_known_states(self):
-        # A transient poll failure must not erase last-known pin states
-        # into a false "Not homed yet" while connected; the states
-        # blank only on invalidation/disconnect.
-        model = self.monitor()
-        model._data._update(server={"klippy_state": "ready"})
-        model._data._update(endstops={"x": "TRIGGERED", "y": "open"})
-        model._data.refresh_endstops()
-        self.qt.events(1)
-        requests = [request for request in self.transport.requests
-                    if request.path == "printer/query_endstops/status"]
-        self.assertTrue(requests)
-        requests[-1].callback(None, "network blip")
-        self.qt.events(1)
-        self.assertEqual(model._data.snapshot.endstops, {"x": "TRIGGERED", "y": "open"})
 
     def test_regrabbing_slider_keeps_last_released_value_until_next_release(self):
         model = self.monitor()

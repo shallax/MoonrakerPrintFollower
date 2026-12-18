@@ -3,6 +3,7 @@
 # Licensed under GNU GPLv3 (version 3 only); see LICENSE.
 #
 # Selected Git history (newest first; oldest and latest two content changes):
+# 2026-12-18 — 6.0.2: Freeze the 6.0.1 notes after adding the new entry.
 # 2026-11-09 — 6.0.1: Pin the frozen 6.0.0 notes after adding the new entry.
 # 2026-10-13 Implement interrupted print recovery handover
 # 2026-10-12 Prepare 5.4.0 runtime mirror and follower controls
@@ -158,7 +159,7 @@ class WhatsNewContentTests(unittest.TestCase):
         digest = hashlib.sha256(payload).hexdigest()
         self.assertEqual(
             digest,
-            "26eb3de8f192468d4569572e15988a78d2398293f362307461cb23a1f1a93b9b",
+            "c7b30bf5984ab49b4635193a31a6e2bbbc46c2d73d14a31fa4b3b7687b86d753",
             "the historical what's-new content changed — shipped release "
             "notes are frozen; only a new head entry may be added, and "
             "this pin recomputed for the release")

@@ -3,6 +3,7 @@
 # Licensed under GNU GPLv3 (version 3 only); see LICENSE.
 #
 # Selected Git history (newest first; oldest and latest two content changes):
+# 2026-12-18 — 6.0.2: Remove the endstop protocol fixture.
 # 2026-10-01 Keep metadata retries independent of download failures
 # 2026-10-01 Fix slow-link source recovery and stream wakeups
 # 2026-09-18 4.5.0: the coverage wave lands — fifteen behavioural suites lift plugins/ from 83% to 99%
@@ -434,7 +435,6 @@ class PollPolicyTests(unittest.TestCase):
         self.assertEqual(self.policy.interval_ms(RequestCategory.AUXILIARY, 100), 250)
         self.assertEqual(self.policy.interval_ms(RequestCategory.POWER, 1), 5000)
         self.assertEqual(self.policy.interval_ms(RequestCategory.SYSTEM, 1), 10000)
-        self.assertEqual(self.policy.interval_ms(RequestCategory.ENDSTOPS, 1), 10000)
         self.assertEqual(self.policy.interval_ms(RequestCategory.DISCOVERY, 1), 30000)
 
     def test_the_console_floor_relaxes_once_the_printer_is_idle(self):

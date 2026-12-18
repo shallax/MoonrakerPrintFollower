@@ -3,6 +3,7 @@
 # Licensed under GNU GPLv3 (version 3 only); see LICENSE.
 #
 # Selected Git history (newest first; oldest and latest two content changes):
+# 2026-12-18 — 6.0.2: Remove background endstop queries and their snapshot lane.
 # 2026-10-20 — 6.0.0: Use protocol-owned printer-object classification during discovery.
 # 2026-10-08 Add toolhead materials, scene reflections and fan animation
 # 2026-10-06 Add custom toolheads and lighting for v5.2.0
@@ -77,7 +78,6 @@ class MonitorSnapshot:
     power: tuple
     webcams: tuple
     presets: Mapping
-    endstops: Mapping
 
 
 class MonitorData(QObject):
@@ -142,7 +142,6 @@ class MonitorData(QObject):
         self._clear()
         for category, callback in ((RequestCategory.AUXILIARY, self.refresh_aux),
             (RequestCategory.POWER, self.refresh_power), (RequestCategory.SYSTEM, self.refresh_system),
-            (RequestCategory.ENDSTOPS, self.refresh_endstops),
             (RequestCategory.CONSOLE, self.refresh_console_store),
             (RequestCategory.DISCOVERY, self.refresh_discovery)):
             timer = QTimer(self)
@@ -198,8 +197,7 @@ class MonitorData(QObject):
         if connected:
             # The discovery watchdog: on ~30-40% of cold boots the
             # discovery chain never arms (webcams empty, temperatures
-            # gone, endstops doubly gated on a system snapshot that
-            # also failed to land) and stays dead until a reconnect
+            # gone) and stays dead until a reconnect
             # or a Klippy restart. The healthy chain settles in a
             # couple of seconds, so the check fires 3 s after the
             # connect: still dead, the same re-subscribe the
@@ -231,7 +229,7 @@ class MonitorData(QObject):
         self._fans = FanReadings()
         self._core_memo = _CoreMemo()
         empty = freeze({})
-        self._snapshot = MonitorSnapshot(empty, empty, (), empty, empty, (), (), empty, empty)
+        self._snapshot = MonitorSnapshot(empty, empty, (), empty, empty, (), (), empty)
         # The sentinel: a cleared monitor publishes the explicit
         # absent shape — the strip must never show the previous
         # printer's temps after a switch.
@@ -537,7 +535,6 @@ class MonitorData(QObject):
         self.refresh_aux()
         self.refresh_power()
         self.refresh_system()
-        self.refresh_endstops()
         self.refresh_webcams()
 
     @property
@@ -735,35 +732,6 @@ class MonitorData(QObject):
                 self.consoleStoreChanged.emit()
         self.request("console-store", "GET", "server/gcode_store?count=100", finished, category="console", rpc=("server.gcode_store", {"count": 100}))
 
-    def refresh_endstops(self):
-        # Endstop pin states are NOT part of the objects query; the
-        # only live readout is this one-shot status endpoint, polled on
-        # a slow cadence (they change at homing, not every second).
-        # The poll waits for Klippy to report ready: during a
-        # firmware/restart every request lands in the gcode store as
-        # "!! Internal Error on WebRequest" (the live report
-        # — Moonraker starts fine, the plugin was just noisy about
-        # it), and an unanswered readiness check must not paint the
-        # console red.
-        if (self._snapshot.server or {}).get("klippy_state") != "ready":
-            return
-        # NEVER while a print runs: query_endstops makes Klipper
-        # briefly pause the toolhead while it answers — a 250-500 ms
-        # dwell at the poll's 10 s cadence on the live
-        # print (quitting Cura stopped it). The endstop states cannot
-        # change mid-print, so the poll resumes only once idle.
-        state = (self._snapshot.core.get("print_stats") or {}).get("state")
-        if state in ("printing", "paused"):
-            return
-        # A failed poll must never erase last-known states: an empty
-        # endstop map reads as "not homed yet" while connected, which is
-        # a lie about the printer during a transient network blip. The
-        # states blank only on invalidation/disconnect.
-        self.request("endstops", "GET", "printer/query_endstops/status",
-            lambda p, e: self._update(endstops=dict(result(p))) if not e and isinstance(result(p), Mapping) else None,
-            category="endstops",
-            rpc=("printer.query_endstops.status", {}))
-
     def refresh_power(self):
         self.request("power-list", "GET", "machine/device_power/devices",
             lambda p, e: self._update(power=result(p).get("devices", ())) if not e and isinstance(result(p), Mapping) else None,
@@ -778,8 +746,7 @@ class MonitorData(QObject):
                 rpc=("server.info" if key == "server" else "printer.info", {}))
 
     def refresh_webcams(self):
-        # Same retention principle as endstops: a failed poll must never
-        # erase last-known cameras — a transient blip would blank the
+        # A failed poll must never erase last-known cameras — a transient blip would blank the
         # camera column ("no camera") during a printer reboot. The list
         # clears only on invalidation/disconnect.
         # In-flight coalescing (the 2026-09-19 cold-start trace): the

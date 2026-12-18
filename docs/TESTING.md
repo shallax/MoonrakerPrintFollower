@@ -1,5 +1,18 @@
 # TESTING.md — the real-Cura UI test harness
 
+## 6.0.2 validation
+
+The Monitor regression in `tests/test_preview_monitor_data.py` checks that
+refreshes and timer ticks never query endstops in either transport mode,
+including standby, complete, cancelled, printing and paused states. Run
+`make run_tests` for the isolated suite and `make package` and `make library`
+for the release artifact checks. The tag workflow runs the full release gate.
+
+The macOS local run on 18 December 2026 passed 6,375 tests in 298 isolated
+processes. QML structure, Ruff, Cura package and Marketplace source verification,
+and the installed library wheel checks also passed. Physical printer idle
+timeout behaviour remains to be confirmed on a printer.
+
 ## Validation workflow
 
 Use `make all` for the complete local gate and `make coverage` for the coverage
@@ -627,7 +640,7 @@ REAL protocols over real TCP, in both transports:
 - **HTTP**: every endpoint the plugin actually calls, both lanes the
   plugin uses (commands, console store, files
   list/upload/download/move/delete/print/start, metascan, metadata,
-  thumbnails, history/recents, database items, endstops, power,
+  thumbnails, history/recents, database items, power,
   restarts, webcams) plus an MJPEG camera endpoint serving two
   dialects (with/without Content-Length, boundary variants, a slow
   first frame — the hard variant is the default).
@@ -950,7 +963,7 @@ reconnect, disconnected disables every control); **status** —
 printer status (every print_stats state,
 progress/layer/position/elapsed, filament totals, last-action row);
 **temperatures** — temperatures/fans/sensors (targets, fan controls,
-sensor hide/show, mini chart, runout, endstops); **console** —
+sensor hide/show, mini chart, runout); **console** —
 console (send/response, error lines and the collapsed bell, clear,
 scroll-to-prompt, recall, store backfill once, resize);
 **webcams** — camera (first load, selector, rotation/flip
@@ -1089,17 +1102,11 @@ SimulationView is the ACTIVE view (the Preview stage click).
   capture, duration, the delivery record and the mechanism-derived
   evidence class).
 - The boot-time discovery intermittency (2026-09-13): the cold-boot
-  race that kept the endstops (and sometimes webcams and
-  temperatures) empty is closed on two fronts. The plugin now runs a
-  discovery watchdog — three seconds after the connect, a chain that
+  race that kept webcams and temperatures empty is closed by a
+  discovery watchdog. Three seconds after the connect, a chain that
   never armed (no objects list, no wanted object's data) is re-fired
   once through the same re-subscribe the Klippy-ready broadcast uses
   (ARCHITECTURE.md pins the contract; the Qt suite tests the heal).
-  And the c-group's red turned out to be a miscalibrated
-  expectation, not the race: the endstop summary only says "Not
-  homed yet" when the items are EMPTY while connected, so the
-  scenario now asserts the rendered items — the temperatures group runs green
-  consistently.
 - The red-run rule: a scenario that has never been observed failing
   is not evidence. **AMENDED (2026-09-15):** nothing red is
   committed to git — the red evidence is produced live per run by

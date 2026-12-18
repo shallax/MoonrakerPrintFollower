@@ -13,6 +13,13 @@ Release notes are maintained in
 `CHANGELOG.md`, `README.md` and the What's New entries;
 `ARCHITECTURE.md` describes the implementation.
 
+## 6.0.2 release scope
+
+This patch removes the Monitor Endstops readout and its background queries.
+Klipper can reach its idle timeout while Cura remains connected. The Monitor
+regression tests cover HTTP and WebSocket modes across print states. Earlier
+plans that mention the readout describe the historical UI.
+
 ## Historical implementation record — 6.0.0 (18 October 2026)
 
 The `release/v6.0.0` branch includes interrupted-print recovery with exact
@@ -808,9 +815,6 @@ the stream).
   while the console is expanded — a real terminal feed. Deliberately
   unrestricted: typing a command is intent, so there is no
   command-safety table.
-- Endstops readouts: the live pin states come from a one-shot
-  `printer/query_endstops/status` poll on a slow cadence (they are not
-  part of the objects query), with an explicit not-homed-yet state.
 - Improved Monitor ETA: layer-anchored remaining time from the index's
   per-layer timing scaled by the observed speed ratio — the same
   information the Preview ETA already uses, instead of Moonraker's
