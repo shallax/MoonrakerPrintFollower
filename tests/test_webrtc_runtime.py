@@ -99,7 +99,7 @@ class WebRtcRuntimeTests(unittest.TestCase):
         installed = next(service.root.iterdir())
         self.assertTrue((installed / "extra.py").is_file())
         self.assertFalse((installed / "ignored").exists())
-        self.assertEqual(runtime.sys.path[0], str(installed))
+        self.assertEqual(runtime.sys.path[0], str(installed.resolve(strict=True)))
         self.assertTrue(runtime.WebRtcRuntime(self.root).ready)
         download.assert_called_once()
 
