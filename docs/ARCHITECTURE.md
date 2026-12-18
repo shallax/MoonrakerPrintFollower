@@ -1049,6 +1049,9 @@ path. A configured snapshot remains available at low frame rates. The optional
 `WebRtcRuntime` owns consent, pinned wheel installation and activation in the
 plugin data folder. `WebRtcStream` owns signaling and its peer on a private
 asyncio thread, retires WHEP sessions and converts frames at the display rate.
+Each camera receiver has a bounded RTP reassembly buffer sized for fragmented
+H.264 keyframes from high-bitrate webcams. It is local to the peer, not a
+change to aiortc defaults or the queue of decoded frames.
 Signaling never follows redirects. go2rtc has one deadline for the offer and
 answer exchange and holds only a bounded set of pre-answer ICE candidates.
 The Qt image item holds the latest pending WebRTC frame behind a single queued

@@ -19,6 +19,7 @@ from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit, urlunsplit
 _SIGNALING_TIMEOUT = 25
 _MAX_EARLY_CANDIDATES = 64
 _MAX_ICE_CANDIDATE_LENGTH = 4096
+_VIDEO_RTP_PACKET_CAPACITY = 512
 
 
 def camera_transport(camera, url):
@@ -139,6 +140,7 @@ class WebRtcStream:
         try:
             import aiohttp
             from aiortc import RTCConfiguration, RTCPeerConnection, RTCSessionDescription
+            from aiortc.jitterbuffer import JitterBuffer
             from PyQt6.QtGui import QImage
         except Exception as exc:
             raise ImportError("WebRTC dependencies could not be loaded") from exc
@@ -149,7 +151,6 @@ class WebRtcStream:
             self._loop = asyncio.get_running_loop()
             self._task = asyncio.current_task()
         pc = RTCPeerConnection(RTCConfiguration(iceServers=[]))
-        pc.addTransceiver("video", direction="recvonly")
         tracks = asyncio.Queue()
 
         @pc.on("track")
@@ -164,6 +165,15 @@ class WebRtcStream:
 
         headers = {"X-Api-Key": self.api_key} if self.api_key else {}
         try:
+            receiver = pc.addTransceiver("video", direction="recvonly").receiver
+            # aiortc has no public capacity setting. Its default drops fragmented
+            # keyframes from some 1080p cameras before they reach the decoder.
+            buffer = getattr(receiver, "_RTCRtpReceiver__jitter_buffer", None)
+            if not isinstance(buffer, JitterBuffer):
+                raise ImportError("Unsupported aiortc video jitter buffer")
+            if buffer.capacity < _VIDEO_RTP_PACKET_CAPACITY:
+                receiver._RTCRtpReceiver__jitter_buffer = JitterBuffer(
+                    capacity=_VIDEO_RTP_PACKET_CAPACITY, is_video=True)
             offer = await pc.createOffer()
             await pc.setLocalDescription(offer)
             sdp = pc.localDescription.sdp

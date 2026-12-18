@@ -7,9 +7,11 @@
 """Optional local WebRTC integration tests. No printer or internet is required."""
 import asyncio
 import base64
+from fractions import Fraction
 import importlib.util
 from itertools import chain, repeat
 import json
+import random
 from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
@@ -21,7 +23,7 @@ AVAILABLE = all(importlib.util.find_spec(name) is not None for name in ("PyQt6",
 class WebRtcLoopbackTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         from aiohttp import web
-        from aiortc import RTCPeerConnection, RTCConfiguration, RTCSessionDescription, VideoStreamTrack
+        from aiortc import RTCPeerConnection, RTCConfiguration, RTCRtpSender, RTCSessionDescription, VideoStreamTrack
         # Keep both peers on the same IPv4 loopback interface. Some hosts
         # advertise unreachable IPv6 interfaces during ICE gathering.
         self.addresses = patch("aioice.ice.get_host_addresses", return_value=["127.0.0.1"])
@@ -32,11 +34,18 @@ class WebRtcLoopbackTests(unittest.IsolatedAsyncioTestCase):
         self.redirect_followed = asyncio.Event()
         self.signaling_updates = 0
 
-        async def answer(sdp):
+        async def answer(sdp, track=None):
             peer = RTCPeerConnection(RTCConfiguration(iceServers=[]))
             self.peers.append(peer)
+            if track is not None:
+                transceiver = peer.addTransceiver(track, direction="sendonly")
+                transceiver.setCodecPreferences([
+                    codec for codec in RTCRtpSender.getCapabilities("video").codecs
+                    if codec.mimeType == "video/H264"
+                ])
             await peer.setRemoteDescription(RTCSessionDescription(sdp=sdp, type="offer"))
-            peer.addTrack(VideoStreamTrack())
+            if track is None:
+                peer.addTrack(VideoStreamTrack())
             await peer.setLocalDescription(await peer.createAnswer())
             return peer.localDescription.sdp
 
@@ -86,7 +95,12 @@ class WebRtcLoopbackTests(unittest.IsolatedAsyncioTestCase):
 
         async def whep(request):
             sdp = await request.text()
-            result = "invalid SDP" if request.match_info["stream"] == "invalid" else await answer(sdp)
+            source = request.match_info["stream"]
+            if source == "invalid":
+                result = "invalid SDP"
+            else:
+                track = self.fragmented_h264_track() if source == "large-keyframe" else None
+                result = await answer(sdp, track)
             return web.Response(text=result, status=201, content_type="application/sdp",
                                 headers={"Location": "/session/1"})
 
@@ -159,6 +173,43 @@ class WebRtcLoopbackTests(unittest.IsolatedAsyncioTestCase):
     async def test_whep(self):
         await self.receive_frames("/front/whep", "whep")
         await asyncio.wait_for(self.whep_deleted.wait(), 5)
+
+    def fragmented_h264_track(self):
+        import av
+        from aiortc import VideoStreamTrack
+        from aiortc.codecs.h264 import H264Encoder
+
+        encoder = av.CodecContext.create("libx264", "w")
+        encoder.width, encoder.height = 960, 540
+        encoder.pix_fmt = "yuv420p"
+        encoder.time_base = Fraction(1, 30)
+        encoder.options = {"preset": "ultrafast", "tune": "zerolatency", "qp": "28"}
+        frame = av.VideoFrame(encoder.width, encoder.height, encoder.pix_fmt)
+        frame.pts = 0
+        frame.planes[0].update(random.Random(42).randbytes(frame.planes[0].buffer_size))
+        for plane in frame.planes[1:]:
+            plane.update(bytes([128]) * plane.buffer_size)
+        packet, = encoder.encode(frame)
+        fragments, _ = H264Encoder().pack(packet)
+        self.assertGreater(len(fragments), 256)
+        encoded = bytes(packet)
+
+        class LargeKeyframeTrack(VideoStreamTrack):
+            async def recv(self):
+                pts, time_base = await self.next_timestamp()
+                packet = av.Packet(encoded)
+                packet.pts = pts
+                packet.time_base = time_base
+                return packet
+
+        return LargeKeyframeTrack()
+
+    async def test_whep_decodes_high_bitrate_h264_keyframes(self):
+        sizes = []
+        await self.receive_frames("/large-keyframe/whep", "whep",
+                                  on_frame=lambda frame: sizes.append((frame.width(), frame.height())))
+        self.assertTrue(sizes)
+        self.assertEqual(sizes[0], (960, 540))
 
     async def stream_failure(self, path, dialect, timeout=20):
         from mpf.monitor.camera.WebRtcStream import WebRtcStream
