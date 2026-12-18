@@ -8,10 +8,16 @@ Moonraker Print Follower is a unified Cura integration for Klipper/Moonraker. It
 - **Author:** shallax
 - **Maintainer:** moonrakerprintfollower@maintain.contact
 - **Project:** https://github.com/shallax/MoonrakerPrintFollower
-- **Release:** 6.0.1
+- **Release:** 6.0.2
 - **Target:** Cura 5.7–5.14.0 / SDK 8.7–8.13
 - **Copyright:** 2026 Thomas Pedley <moonrakerprintfollower@maintain.contact>
 - **Licence:** [GNU GPLv3, version 3 only](LICENSE) (`GPL-3.0-only`)
+
+## What changed in 6.0.2
+
+Remove the Toolhead Endstops readout and its background queries. Klipper can
+now reach its idle timeout without the Monitor resetting it. This also stops
+continuous Stats logging caused by those queries.
 
 ## What changed in 6.0.1
 
@@ -731,9 +737,8 @@ stays scrollable and selectable in a greyed well, the camera dims with a
 status title (green/red, visible while collapsed) with each connect and
 disconnect noted in the console feed. The readouts adopt the MCUs-style
 two-column pattern across the Printer-controls sections, the status lines
-carry short forms with the full sentence in a tooltip, the Endstops block
-gets its own title, and a **Klipper restart** button joins the System
-section. Full details in `CHANGELOG.md`.
+carry short forms with the full sentence in a tooltip, and a **Klipper restart**
+button joins the System section. Full details in `CHANGELOG.md`.
 
 ## What changed in 3.5.0
 
@@ -748,8 +753,7 @@ per-printer transcript (the last ~50 lines of commands and output survive
 across sessions, with restored lines greyed), and Klipper's actual output:
 Moonraker's command store is polled once a second while the console is on
 screen, so replies and errors stream in as they happen — `!!` errors in
-red. **Endstop readouts** show the live pin states
-(or "not homed yet"), and the **remaining-time estimate** now prefers the
+red. The **remaining-time estimate** now prefers the
 layer timings of the downloaded G-code scaled by the observed speed, with
 the ETA readout showing which estimate is active (colour and tooltip) and
 a button to download and index the print. Full details in `CHANGELOG.md`.

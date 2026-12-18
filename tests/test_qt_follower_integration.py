@@ -3,6 +3,7 @@
 # Licensed under GNU GPLv3 (version 3 only); see LICENSE.
 #
 # Selected Git history (newest first; oldest and latest two content changes):
+# 2026-12-18 — 6.0.2: Remove endstop fixtures from the Qt integration test.
 # 2026-10-20 — 6.0.0: Preserve write lifecycle under reentrant shared-upload cancellation.
 # 2026-10-06 Add custom toolheads and lighting for v5.2.0
 # 2026-10-01 Revert "mpf's subpackages are capitalised"
@@ -527,11 +528,11 @@ class QtRuntimeTests(harness.QtRuntimeTests):
         policy = self.qt.load("MoonrakerSession").PollPolicy
         # Auxiliary/console pace from the user's cadence, floored at
         # 250 ms (the sliders ruling); the policy constants now pace
-        # only power/system/endstops/discovery.
+        # only power/system/discovery.
         client.configure("http://printer-a", "test-key", 750, aux_interval_ms=250, console_interval_ms=250)
-        client.session.state.poll_policy = policy(power_ms=40, system_ms=50, endstops_ms=70, console_idle_ms=250, discovery_ms=60)
+        client.session.state.poll_policy = policy(power_ms=40, system_ms=50, console_idle_ms=250, discovery_ms=60)
         model._data._intervals()
-        counts = [0, 0, 0, 0, 0, 0]  # auxiliary, power, system, endstops, console, discovery
+        counts = [0, 0, 0, 0, 0]  # auxiliary, power, system, console, discovery
         for index, timer in enumerate(model._data._timers.values()):
             timer.timeout.connect(lambda i=index: counts.__setitem__(i, counts[i] + 1))
         updates = self.qt.QTimer()

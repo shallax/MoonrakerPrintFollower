@@ -3,6 +3,7 @@
 # Licensed under GNU GPLv3 (version 3 only); see LICENSE.
 #
 # Selected release and Git history (newest first; original provenance retained):
+# 2026-12-18 — 6.0.2: Remove the unused endstop snapshot fixture.
 # 2026-10-18 — 6.0.0: Verify cooldown discovery and latest temperature intent across controls.
 # 2026-10-18 Complete print recovery controls, temperature adjustment and release documentation
 # 2026-10-07 Add Preview toolhead controls for 5.3.0
@@ -64,7 +65,7 @@ if QT_AVAILABLE:
             self.snapshot = self._namespace()
 
         def _namespace(self):
-            return SimpleNamespace(server={}, printer={}, webcams=(), endstops=(), **self._fields)
+            return SimpleNamespace(server={}, printer={}, webcams=(), **self._fields)
 
         def rebuild(self, **fields):
             """A poll: patch the snapshot and publish it like the owner."""

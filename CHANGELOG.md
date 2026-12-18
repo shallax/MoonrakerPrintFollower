@@ -2,6 +2,12 @@
 
 Moonraker Print Follower is licensed under the GNU General Public License version 3 only (`GPL-3.0-only`).
 
+## 6.0.2
+
+- Remove the Toolhead Endstops readout and its background queries in both
+  WebSocket and HTTP modes. These queries could reset Klipper's idle timeout,
+  keeping the printer awake and causing continuous Stats log entries.
+
 ## 6.0.1
 
 - Update the build and UI harness defaults, CI gates and version sweep to use

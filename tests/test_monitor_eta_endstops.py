@@ -3,25 +3,15 @@
 # Licensed under GNU GPLv3 (version 3 only); see LICENSE.
 #
 # Selected Git history (newest first; oldest and latest two content changes):
+# 2026-12-18 — 6.0.2: Keep ETA coverage after removing the endstop readout.
 # 2026-10-01 Revert "mpf's subpackages are capitalised"
 # 2026-09-30 mpf's subpackages are capitalised
 # 2026-09-27 Reduce layer-load overhead and split isolated test domains
 
-"""Executable monitor eta endstops contracts."""
+"""Executable monitor ETA contracts."""
 from tests import monitor_test_support as harness
 
-class EndstopAndEtaBasisTests(harness.EndstopAndEtaBasisTests):
-    def test_endstop_values_projects_axes_and_the_not_homed_state(self):
-        from mpf.monitor.MonitorFormatting import endstop_values
-        snapshot = harness.SimpleNamespace(endstops={"x": "TRIGGERED", "y": "open", "z": "open"})
-        items, summary = endstop_values(snapshot)["endstopItems"], endstop_values(snapshot)["endstopSummary"]
-        self.assertEqual([(item["name"], item["state"], item["triggered"]) for item in items],
-                         [("X", "TRIGGERED", True), ("Y", "open", False), ("Z", "open", False)])
-        self.assertEqual(summary, "")
-        empty = harness.SimpleNamespace(endstops={})
-        self.assertEqual(endstop_values(empty)["endstopItems"], [])
-        self.assertIn("No endstop states reported", endstop_values(empty)["endstopSummary"])
-
+class EtaBasisTests(harness.EtaBasisTests):
     def test_core_values_prefers_the_layer_anchored_eta_and_names_the_basis(self):
         from mpf.monitor.MonitorFormatting import core_values
         snapshot = harness.SimpleNamespace(core={"print_stats": {"state": "printing", "print_duration": 30},

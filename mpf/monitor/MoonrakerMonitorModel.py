@@ -3,6 +3,7 @@
 # Licensed under GNU GPLv3 (version 3 only); see LICENSE.
 #
 # Selected release and Git history (newest first; original provenance retained):
+# 2026-12-18 — 6.0.2: Remove the endstop readout properties and cache.
 # 2026-10-20 — 6.0.0: Share and verify canonical recovery actions across confirmation and execution.
 # 2026-10-20 — 6.0.0: Route runout pause and follower selection through explicit workflow owners.
 # 2026-10-18 — 6.0.0: Clear camera recovery only after a decoded frame and publish cooldown state.
@@ -63,7 +64,7 @@ from .layout.SectionLayoutPolicy import PANE_NAMES, layout_for, normalise_sectio
 from ..files.browser.FileManagerPolicy import (
     normalise_columns,
 )
-from .MonitorFormatting import (core_values, endstop_values, number, print_job_caption, peripheral_values, PlateProjectionMemo)
+from .MonitorFormatting import (core_values, number, print_job_caption, peripheral_values, PlateProjectionMemo)
 from dataclasses import replace
 
 from ..settings.PrinterConfig import (
@@ -291,7 +292,6 @@ class MoonrakerMonitorModel(PrinterOutputModel):
     plateLiveScrubVectorChanged = pyqtSignal()
     powerDevicesChanged = pyqtSignal()
     systemChanged = pyqtSignal()
-    endstopsChanged = pyqtSignal()
     showProbePointsChanged = pyqtSignal()
     actionChanged = pyqtSignal()
     controlsChanged = pyqtSignal()
@@ -432,7 +432,6 @@ class MoonrakerMonitorModel(PrinterOutputModel):
         self._migration_record_cache = None
         self._migration_record_read = False
         self._peripheral_cache = (None, {})
-        self._endstop_cache = (None, {})
         state = _read_state(self._store)
         self._whats_new_seen = state["whatsNewSeen"]
         self._controls_locked = state["controlsLocked"]
@@ -1288,8 +1287,7 @@ class MoonrakerMonitorModel(PrinterOutputModel):
             message = str(display.get("message") or "")
             if message:
                 values["monitorMessage"] = message
-        # The lane-identity caches: the peripheral scan and the
-        # endstop projection rebuild only when their lane's data
+        # The peripheral scan rebuilds only when its lane's data
         # object actually changed — a
         # core-only heartbeat used to rescan every sensor and fan.
         # The key spans BOTH lanes: the volatile exclude fields read
@@ -1478,11 +1476,6 @@ class MoonrakerMonitorModel(PrinterOutputModel):
             "y": number(position[1], 0.0) if len(position) >= 2 else 0.0,
             "valid": bool(self._client.connected and len(position) >= 2),
         }
-        endstops_key = (id(self._data.snapshot.endstops), self._client.connected)
-        if self._endstop_cache[0] != endstops_key:
-            self._endstop_cache = (endstops_key,
-                                   endstop_values(self._data.snapshot, self._client.connected))
-        values.update(self._endstop_cache[1])
         values.update(self._files.values())
         self._files.request_recent_thumbnails()
         # The print-start watchdog runs on the publish tick — the
@@ -1869,8 +1862,6 @@ class MoonrakerMonitorModel(PrinterOutputModel):
     temperatureChartFull = value_property(QVariant, "temperatureChartFull", temperatureChartFullChanged, {})
     temperatureChartLatest = value_property(QVariant, "temperatureChartLatest", temperatureChartLatestChanged, {})
     temperatureChartLegend = value_property(QVariant, "temperatureChartLegend", temperatureChartLegendChanged, {})
-    endstopItems = value_property(QVariant, "endstopItems", endstopsChanged, [])
-    endstopSummary = value_property(str, "endstopSummary", endstopsChanged, "")
     showProbePoints = value_property(bool, "showProbePoints", showProbePointsChanged, False)
     consoleHistory = value_property(QVariant, "consoleHistory", consoleChanged, [])
     consoleLines = value_property(QVariant, "consoleLines", consoleChanged, [])

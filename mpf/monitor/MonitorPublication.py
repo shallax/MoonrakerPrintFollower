@@ -3,6 +3,7 @@
 # Licensed under GNU GPLv3 (version 3 only); see LICENSE.
 #
 # Selected release and Git history (newest first; original provenance retained):
+# 2026-12-18 — 6.0.2: Remove endstop change notifications.
 # 2026-10-18 — 6.0.0: Publish cooldown availability independently of saved profiles.
 # 2026-10-18 Complete print recovery controls, temperature adjustment and release documentation
 # 2026-10-13 Implement interrupted print recovery handover
@@ -82,7 +83,6 @@ SIGNAL_GROUPS = (
     ("powerDevicesChanged", ("powerDevices",)),
     ("systemChanged", ("klippyState", "moonrakerVersion", "klipperVersion", "hostLoad", "memoryAvailable",
                        "cpuTemperature", "mcuSummary", "mcuItems")),
-    ("endstopsChanged", ("endstopItems", "endstopSummary")),
     ("actionChanged", ("printActive", "printJobCaption", "canPausePrint", "canResumePrint", "pauseReason", "pauseReasonDetail", "resumeReason", "resumeReasonDetail", "canCancelPrint", "canRestartLastPrint", "actionBusy",
                        "actionStatus", "actionTimestamp", "emergencyHoldProgress")),
     ("controlsChanged", ("monitorLayerHeight", "macroNames", "hasQuadGantryLevel", "hasBedMesh", "canRunSetup",

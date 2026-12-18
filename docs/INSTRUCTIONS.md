@@ -161,7 +161,7 @@ are visible; a Python 3.14 patch release difference is acceptable.
   `tools/build_marketplace_source.py` (Marketplace ZIP), verified by the
   matching verify tools; CI uploads both as artifacts.
 - Seeded capture content: `tools/capture_monitor.py` feeds the dashboard
-  with a bed mesh, endstop states, two console lines and ~10 minutes of
+  with a bed mesh, two console lines and ~10 minutes of
   synthetic temperature history (patching the model instance's own time
   module — never the global one), grabs a fourth scene with the chart
   pop-over open, and asserts the mini-chart region contains painted
@@ -1033,7 +1033,7 @@ transcription drift):
   SDK 8.7-8.13).
 Once the workflow's tag-built artifacts exist, unpack the curapackage and
 grep the shipped QML/Python for the verification markers — no `BISECT`,
-no `visible: false` console gate, `GET` (not POST) on the endstop query,
+no `visible: false` console gate or endstop query,
 no `~` backup files — before announcing; a stale local `dist/` build can
 look identical to the real artifact by eye.
 

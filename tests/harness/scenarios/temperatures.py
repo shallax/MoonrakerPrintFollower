@@ -3,6 +3,7 @@
 # Licensed under GNU GPLv3 (version 3 only); see LICENSE.
 #
 # Selected Git history (newest first; oldest and latest two content changes):
+# 2026-12-18 — 6.0.2: Remove the endstop display scenario.
 # 2026-09-30 The scenario suite becomes a package, by group
 
 """The the temperature readouts, chart and presets scenarios.
@@ -56,10 +57,5 @@ SCENARIOS = [
      "steps": [
          {"op": "assert_model", "prop": "mcuSummary", "value": "\u2014"},
      ]},
-    {"id": "c5", "group": "temperatures", "name": "endstops render from the peer's query",
-     "steps": [
-         {"op": "wait_model", "prop": "endstopItems", "contains": "X", "budget": 45},
-     ]},
-
     # ─── console ──────────────────────────────────────────────
 ]
