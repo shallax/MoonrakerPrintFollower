@@ -181,7 +181,13 @@ class WebRtcStream:
             timeout = aiohttp.ClientTimeout(total=_SIGNALING_TIMEOUT)
             trace = aiohttp.TraceConfig()
             trace.on_request_redirect.append(_reject_signaling_redirect)
-            async with aiohttp.ClientSession(timeout=timeout, trace_configs=[trace]) as session, AsyncExitStack() as cleanup:
+            connector = None
+            if urlsplit(url).scheme in ("https", "wss"):
+                from .WebRtcRuntime import verified_tls_context
+
+                connector = aiohttp.TCPConnector(ssl=verified_tls_context())
+            async with aiohttp.ClientSession(timeout=timeout, trace_configs=[trace],
+                                             connector=connector) as session, AsyncExitStack() as cleanup:
                 ws = None
                 if self.dialect == "go2rtc":
                     ws, answer, early_candidates = await asyncio.wait_for(

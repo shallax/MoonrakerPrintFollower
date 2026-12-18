@@ -14,6 +14,8 @@ The loopback suite also checks that go2rtc rejects signaling redirects and
 ends negotiation when the answer deadline or early ICE candidate limit is hit.
 The WHEP loopback decodes an H.264 keyframe spanning more than 256 RTP
 packets to catch a connected-but-blank camera when reassembly drops the keyframe.
+The HTTPS and WSS loopbacks use the bundled CA trust path and check that an
+untrusted peer is still rejected.
 
 Run `make run_tests`, `make package` and `make library` for the local
 checks. The tag workflow runs the full release gate, including installed-Cura
