@@ -4,6 +4,7 @@
 # Licensed under GNU GPLv3 (version 3 only); see LICENSE.
 #
 # Selected release and Git history (newest first; original provenance retained):
+# 2026-12-18 — 6.0.2: Install the WebRTC test dependencies in the native toolchain.
 # 2026-11-09 — 6.0.1: Use stable Cura 5.14.0 in native harness defaults.
 # 2026-10-18 — 6.0.0: Bound each native test process and report progress as files finish.
 # 2026-10-18 — 6.0.0: Build and verify reusable wheels through the selected native or Docker backend.
@@ -791,7 +792,7 @@ def cmd_bootstrap(args) -> int:
     if not args.no_qmlformat:
         pins.append(QMLFORMAT_PIN % TOOLCHAIN)
     if run([str(venv_python), "-m", "pip", "install", "--disable-pip-version-check",
-            "-q", *pins], cwd=root) != 0:
+            "-q", *pins, "-r", "tools/webrtc-test-requirements.txt"], cwd=root) != 0:
         return record("bootstrap", False, "pip install failed")
     for optional in OPTIONAL_PINS:
         if run([str(venv_python), "-m", "pip", "install", "--disable-pip-version-check",

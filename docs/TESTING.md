@@ -12,8 +12,11 @@ timeout behaviour still need confirmation on a printer.
 
 Run `make run_tests`, `make package` and `make library` for the local
 checks. The tag workflow runs the full release gate, including installed-Cura
-and platform coverage. The optional loopback tests run when PyQt6, aiortc and
-aiohttp are available.
+and platform coverage. The Linux Python 3.12 coverage job and the local
+development toolchains install the WebRTC test dependencies so the loopback
+tests contribute to the unchanged 95% per-file gate. For an existing native
+development environment, rerun `make dev_install` before `make coverage`.
+Cura's runtime still requires opt-in setup where the packages are missing.
 
 The Monitor regression in `tests/test_preview_monitor_data.py` checks that
 refreshes and timer ticks never query endstops in either transport mode,

@@ -2,14 +2,16 @@
 # SPDX-License-Identifier: GPL-3.0-only
 #
 # Selected release and Git history (newest first):
-# 2026-12-18 — 6.0.2: Exercise local WebRTC signaling and WHEP session retirement.
+# 2026-12-18 — 6.0.2: Exercise signaling, trickle ICE, frame pacing and session retirement.
 """Optional local WebRTC integration tests. No printer or internet is required."""
 import asyncio
 import base64
 import importlib.util
+from itertools import chain, repeat
 import json
+from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 AVAILABLE = all(importlib.util.find_spec(name) is not None for name in ("PyQt6", "aiortc", "aiohttp"))
 
@@ -37,14 +39,27 @@ class WebRtcLoopbackTests(unittest.IsolatedAsyncioTestCase):
 
         async def creality(request):
             offer = json.loads(base64.b64decode(await request.read()))
-            return web.json_response({"type": "answer", "sdp": await answer(offer["sdp"])})
+            reply = {"type": "answer", "sdp": await answer(offer["sdp"])}
+            if request.query.get("answer") == "base64":
+                return web.Response(body=base64.b64encode(json.dumps(reply).encode()))
+            return web.json_response(reply)
 
         async def go2rtc(request):
             socket = web.WebSocketResponse()
             await socket.prepare(request)
             offer = await socket.receive_json()
             self.assertEqual(offer["type"], "webrtc/offer")
-            await socket.send_json({"type": "webrtc/answer", "value": await answer(offer["value"])})
+            if request.query.get("src") == "error":
+                await socket.send_json({"type": "error"})
+                return socket
+            if request.query.get("src") == "closed":
+                await socket.close()
+                return socket
+            sdp = await answer(offer["value"])
+            candidate = next(line[2:] for line in sdp.splitlines() if line.startswith("a=candidate:"))
+            await socket.send_json({"type": "webrtc/candidate", "value": candidate})
+            await socket.send_json({"type": "webrtc/answer", "value": sdp})
+            await socket.send_json({"type": "webrtc/candidate", "value": candidate})
             async for _ in socket:
                 pass
             return socket
@@ -74,45 +89,87 @@ class WebRtcLoopbackTests(unittest.IsolatedAsyncioTestCase):
         await asyncio.gather(*(peer.close() for peer in self.peers))
         await self.runner.cleanup()
 
-    async def receive_frame(self, path, dialect):
+    async def receive_frames(self, path, dialect, count=1, interval=lambda: 0, on_frame=lambda _: None):
         from mpf.monitor.camera.WebRtcStream import WebRtcStream
         loop = asyncio.get_running_loop()
-        result = loop.create_future()
+        frames = asyncio.Queue()
 
-        def complete(value):
-            if not result.done():
-                result.set_result(value)
+        def receive(image):
+            on_frame(image)
+            loop.call_soon_threadsafe(frames.put_nowait, image)
 
-        stream = WebRtcStream(self.base + path, dialect, "",
-                              lambda image: loop.call_soon_threadsafe(complete, image),
-                              lambda error: loop.call_soon_threadsafe(complete, error))
+        stream = WebRtcStream(self.base + path, dialect, "", receive,
+                              lambda error: loop.call_soon_threadsafe(frames.put_nowait, error), interval)
         stream.start()
         try:
-            frame = await asyncio.wait_for(result, 20)
-            self.assertFalse(isinstance(frame, str), frame)
-            self.assertFalse(frame.isNull())
+            for _ in range(count):
+                frame = await asyncio.wait_for(frames.get(), 20)
+                self.assertFalse(isinstance(frame, str), frame)
+                self.assertFalse(frame.isNull())
         finally:
             stream.stop()
 
     async def test_creality(self):
-        await self.receive_frame("/call/webrtc_local", "creality")
+        await self.receive_frames("/call/webrtc_local", "creality")
+
+    async def test_creality_base64_answer_and_frame_pacing(self):
+        from mpf.monitor.camera import WebRtcStream
+        clock = Mock(side_effect=chain((1.0, 1.01), repeat(1.1)))
+        displayed_at = []
+        with patch.object(WebRtcStream, "time", SimpleNamespace(monotonic=clock)):
+            await self.receive_frames("/call/webrtc_local?answer=base64", "creality",
+                                      count=2, interval=lambda: 0.1,
+                                      on_frame=lambda _: displayed_at.append(clock.call_count))
+        self.assertEqual(displayed_at, [1, 3])
 
     async def test_go2rtc(self):
-        await self.receive_frame("/api/ws?src=front", "go2rtc")
+        from aiortc import RTCPeerConnection
+        original = RTCPeerConnection.addIceCandidate
+        candidates = []
+
+        async def record_candidate(peer, candidate):
+            candidates.append(candidate)
+            await original(peer, candidate)
+
+        with patch.object(RTCPeerConnection, "addIceCandidate", record_candidate):
+            await self.receive_frames("/api/ws?src=front", "go2rtc")
+        self.assertEqual([candidate.sdpMLineIndex for candidate in candidates], [0, 0])
 
     async def test_whep(self):
-        await self.receive_frame("/front/whep", "whep")
+        await self.receive_frames("/front/whep", "whep")
         await asyncio.wait_for(self.whep_deleted.wait(), 5)
 
-    async def test_whep_retires_session_when_negotiation_fails(self):
+    async def stream_failure(self, path, dialect):
         from mpf.monitor.camera.WebRtcStream import WebRtcStream
         loop = asyncio.get_running_loop()
         failure = loop.create_future()
-        stream = WebRtcStream(self.base + "/invalid/whep", "whep", "",
-                              lambda _: None, lambda error: loop.call_soon_threadsafe(failure.set_result, error))
+        def unexpected_frame(_):
+            loop.call_soon_threadsafe(failure.set_result, "Unexpected frame")
+
+        stream = WebRtcStream(self.base + path, dialect, "", unexpected_frame,
+                              lambda error: loop.call_soon_threadsafe(failure.set_result, error))
         stream.start()
         try:
-            await asyncio.wait_for(failure, 20)
-            await asyncio.wait_for(self.whep_deleted.wait(), 5)
+            return await asyncio.wait_for(failure, 20)
         finally:
             stream.stop()
+
+    async def test_whep_retires_session_when_negotiation_fails(self):
+        self.assertEqual(await self.stream_failure("/invalid/whep", "whep"), "ValueError")
+        await asyncio.wait_for(self.whep_deleted.wait(), 5)
+
+    async def test_go2rtc_handles_signaling_error_or_close(self):
+        for result in ("error", "closed"):
+            with self.subTest(result=result):
+                self.assertEqual(await self.stream_failure("/api/ws?src=" + result, "go2rtc"), "RuntimeError")
+
+    async def test_cancel_before_negotiation_never_opens_a_peer(self):
+        from mpf.monitor.camera.WebRtcStream import WebRtcStream
+        on_frame, on_failure = Mock(), Mock()
+        stream = WebRtcStream(self.base + "/front/whep", "whep", "", on_frame, on_failure)
+        stream.stop()
+        with patch("aiortc.RTCPeerConnection") as peer:
+            await stream._main()
+        peer.assert_not_called()
+        on_frame.assert_not_called()
+        on_failure.assert_not_called()
