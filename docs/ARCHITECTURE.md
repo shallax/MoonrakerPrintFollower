@@ -2574,6 +2574,7 @@ and destination immediately before dispatch, including containing directories.
 visible and streaming. A retained image alone does not imply a live camera.
 No progress invokes the existing recovery/retry policy and removes the Live badge;
 only another decoded frame clears recovery, not headers or incoming bytes.
+While live, the badge names the applied camera transport: WebRTC, MJPEG, or Snapshot.
 Bridge origins are constructed with QUrl host/port fields, preserving IPv6 literals.
 
 ### Cura 5.14.0 renderer qualification
