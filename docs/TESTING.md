@@ -12,6 +12,8 @@ timeout behaviour still need confirmation on a printer.
 
 The loopback suite also checks that go2rtc rejects signaling redirects and
 ends negotiation when the answer deadline or early ICE candidate limit is hit.
+The WHEP loopback decodes an H.264 keyframe spanning more than 256 RTP
+packets to catch a connected-but-blank camera when reassembly drops the keyframe.
 
 Run `make run_tests`, `make package` and `make library` for the local
 checks. The tag workflow runs the full release gate, including installed-Cura
