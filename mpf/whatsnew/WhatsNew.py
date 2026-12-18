@@ -3,7 +3,7 @@
 # Licensed under GNU GPLv3 (version 3 only); see LICENSE.
 #
 # Selected release and Git history (newest first; original provenance retained):
-# 2026-12-18 — 6.0.2: Explain the removal of endstop polling.
+# 2026-12-18 — 6.0.2: Describe optional WebRTC cameras and removal of endstop polling.
 # 2026-11-09 — 6.0.1: Add stable Cura 5.14.0 harness notes.
 # 2026-10-20 — 6.0.0: Describe narrower reusable APIs and keep the release summary within the default view.
 # 2026-10-19 — 6.0.0: Explain batch macro review and clearer setup section headings.
@@ -44,8 +44,9 @@ from typing import List, Tuple
 WHATS_NEW: Tuple[dict, ...] = (
     {
         "version": "6.0.2",
-        "headline": "Version 6.0.2 lets Klipper reach its idle timeout while Cura is connected.",
+        "headline": "Version 6.0.2 adds optional WebRTC cameras and lets Klipper idle while Cura is connected.",
         "items": (
+            "The Monitor detects Creality, go2rtc and MediaMTX WebRTC cameras. Choose Set up WebRTC and approve the download if the optional packages are missing. MJPEG cameras continue to work without setup.",
             "The Toolhead Endstops readout and its background queries have been removed. Klipper can now idle without those queries resetting its timer.",
         ),
     },

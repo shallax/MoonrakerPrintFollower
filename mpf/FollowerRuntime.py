@@ -3,6 +3,7 @@
 # Licensed under GNU GPLv3 (version 3 only); see LICENSE.
 #
 # Selected Git history (newest first; oldest and latest two content changes):
+# 2026-12-18 — 6.0.2: Own the optional WebRTC runtime through follower shutdown.
 # 2026-10-20 — 6.0.0: Compose host indexing and cache namespaces from the application package.
 # 2026-10-13 Implement interrupted print recovery handover
 # 2026-10-08 Add toolhead materials, scene reflections and fan animation
@@ -144,6 +145,8 @@ class FollowerRuntime:
         )
         from .detection.LocalDetectionService import LocalDetectionService
         self.detection = LocalDetectionService(persistence_root, self.persistence, parent)
+        from .monitor.camera.WebRtcRuntime import WebRtcRuntime
+        self.webrtc_runtime = WebRtcRuntime(persistence_root, parent)
         self.binding = PrinterBinding(
             application, self.client, self.persistence,
             cura_cfg_path=os.path.join(Resources.getConfigStoragePath(), "cura.cfg"),
@@ -287,3 +290,4 @@ class FollowerRuntime:
         self.files.close()
         self.client.transport.close()  # the manager's pooled sockets close with the plugin
         self.detection.close()
+        self.webrtc_runtime.close()

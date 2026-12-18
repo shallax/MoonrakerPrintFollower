@@ -4,6 +4,14 @@ Moonraker Print Follower is licensed under the GNU General Public License versio
 
 ## 6.0.2
 
+- Automatically detect Creality WebRTC signaling URLs and Moonraker
+  `webrtc-go2rtc` and `webrtc-mediamtx` webcams. Offer an in-app, consent-based
+  download of the pinned WebRTC packages when needed. Existing MJPEG and
+  snapshot cameras remain available without the optional runtime.
+- Limit WebRTC frame conversion to the selected display rate, keep only the
+  latest pending frame, and retire WHEP sessions after failed negotiation.
+  Creality signaling has been tested with a local peer; physical printer
+  verification remains outstanding.
 - Remove the Toolhead Endstops readout and its background queries in both
   WebSocket and HTTP modes. These queries could reset Klipper's idle timeout,
   keeping the printer awake and causing continuous Stats log entries.

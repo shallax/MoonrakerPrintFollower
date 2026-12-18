@@ -3,6 +3,7 @@
 # Licensed under GNU GPLv3 (version 3 only); see LICENSE.
 #
 # Selected release and Git history (newest first; original provenance retained):
+# 2026-12-18 — 6.0.2: Publish WebRTC setup state and restart the camera after installation.
 # 2026-12-18 — 6.0.2: Remove the endstop readout properties and cache.
 # 2026-10-20 — 6.0.0: Share and verify canonical recovery actions across confirmation and execution.
 # 2026-10-20 — 6.0.0: Route runout pause and follower selection through explicit workflow owners.
@@ -309,6 +310,7 @@ class MoonrakerMonitorModel(PrinterOutputModel):
     cameraRefreshChanged = pyqtSignal()
     cameraRecoveringChanged = pyqtSignal()
     cameraFpsChanged = pyqtSignal()
+    webRtcSetupChanged = pyqtSignal()
     detectionChanged = pyqtSignal()
     webcamStreamEnabledChanged = pyqtSignal()
     followerViewChanged = pyqtSignal()
@@ -336,7 +338,7 @@ class MoonrakerMonitorModel(PrinterOutputModel):
                  request_pause_remove=None, request_pause_clear=None,
                  download_failed=None, request_download_progress=None, cancel_file_download=None,
                  identity=None, state_store=None, persistence=None, index_service=None, colour_scheme=None,
-                 detection=None, motion_smoothing=None):
+                 detection=None, motion_smoothing=None, webrtc_runtime=None):
         super().__init__(output_controller, number_of_extruders)
         # The publication exists before anything can read a value
         # property: the declarations below resolve through it.
@@ -393,6 +395,10 @@ class MoonrakerMonitorModel(PrinterOutputModel):
         self._request_pause_clear = request_pause_clear
         self._identity = identity
         self._detection = detection
+        self._webrtc_runtime = webrtc_runtime
+        self._rtc_was_ready = bool(webrtc_runtime and webrtc_runtime.ready)
+        if webrtc_runtime is not None:
+            webrtc_runtime.stateChanged.connect(self._on_webrtc_setup_changed)
         # The state file's owner (4.2.0, F11/A6): passed in as a
         # capability — 4.3.0's UI-state store consumes the same
         # instance; the default builds the production path.
@@ -2206,6 +2212,40 @@ class MoonrakerMonitorModel(PrinterOutputModel):
     cameraSnapshotMaxFps = value_property(float, "cameraSnapshotMaxFps", cameraFpsChanged, 5.0)
     cameraSnapshotAvailable = value_property(bool, "cameraSnapshotAvailable", cameraFpsChanged, False)
     cameraSnapshotMode = value_property(bool, "cameraSnapshotMode", cameraFpsChanged, False)
+
+    @pyqtProperty(bool, notify=webRtcSetupChanged)
+    def webRtcSetupAvailable(self):
+        return bool(self._webrtc_runtime and self._webrtc_runtime.available and not self._webrtc_runtime.ready)
+
+    @pyqtProperty(bool, notify=webRtcSetupChanged)
+    def webRtcSetupBusy(self):
+        return bool(self._webrtc_runtime and self._webrtc_runtime.busy)
+
+    @pyqtProperty(str, notify=webRtcSetupChanged)
+    def webRtcSetupStatus(self):
+        return self._webrtc_runtime.status if self._webrtc_runtime else ""
+
+    @pyqtSlot()
+    def startWebRtcSetup(self):
+        if self._webrtc_runtime is not None:
+            self._webrtc_runtime.setup()
+
+    def webRtcRuntimeFailed(self):
+        if self._webrtc_runtime is not None:
+            self._webrtc_runtime.import_failed()
+
+    def _on_webrtc_setup_changed(self):
+        ready = bool(self._webrtc_runtime and self._webrtc_runtime.ready)
+        if ready and not self._rtc_was_ready:
+            self._camera_recovery.refresh_requested()
+            self._publish()
+        self._rtc_was_ready = ready
+        self.webRtcSetupChanged.emit()
+
+    cameraWebrtcMode = value_property(str, "cameraWebrtcMode", cameraFpsChanged, "")
+
+    def cameraSignalingKey(self, url):
+        return self._camera.signaling_key(url)
 
     @pyqtSlot()
     def cameraFirstFrameRendered(self):

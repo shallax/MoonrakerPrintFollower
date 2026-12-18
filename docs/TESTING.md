@@ -2,20 +2,27 @@
 
 ## 6.0.2 validation
 
+The isolated macOS suite passed 6,391 tests in 301 processes on 18 December
+2026. QML structure and engine checks, Ruff, Cura package and Marketplace
+source parity, and installed library checks passed. Four additional local
+WebRTC loopback tests passed with the optional dependencies installed,
+covering Creality, go2rtc, WHEP and WHEP negotiation failure. These tests use
+simulated peers. Physical Creality playback, reconnection and Klipper idle
+timeout behaviour still need confirmation on a printer.
+
+Run `make run_tests`, `make package` and `make library` for the local
+checks. The tag workflow runs the full release gate, including installed-Cura
+and platform coverage. The optional loopback tests run when PyQt6, aiortc and
+aiohttp are available.
+
 The Monitor regression in `tests/test_preview_monitor_data.py` checks that
 refreshes and timer ticks never query endstops in either transport mode,
 including standby, complete, cancelled, printing and paused states. Run
 `make run_tests` for the isolated suite and `make package` and `make library`
 for the release artifact checks. The tag workflow runs the full release gate.
 
-The macOS local run on 18 December 2026 passed 6,375 tests in 298 isolated
-processes. QML structure, Ruff, Cura package and Marketplace source verification,
-and the installed library wheel checks also passed. Physical printer idle
-timeout behaviour remains to be confirmed on a printer.
-
-The canonical amd64 captures were regenerated after refreshing the available
-Ubuntu wget and Mesa pins. The light and dark repeatability runs passed for
-29 scenes per theme, and the committed-image comparison passed.
+The canonical amd64 committed-image comparison passed after refreshing the
+What's New capture for 6.0.2.
 
 ## Validation workflow
 

@@ -3,6 +3,7 @@
 # Licensed under GNU GPLv3 (version 3 only); see LICENSE.
 #
 # Selected Git history (newest first; oldest and latest two content changes):
+# 2026-12-18 — 6.0.2: Check that the WebRTC handoff retains only the latest frame.
 # 2026-10-18 — 6.0.0: Require raster camera painting on macOS and retain FBO requests elsewhere.
 # 2026-10-04 Harden local detection and add per-print mute and monitored regions
 # 2026-10-03 Keep a stale signal visible, contain the camera seam, and give alerts reach
@@ -25,6 +26,18 @@ if QT_AVAILABLE:
 
 @unittest.skipUnless(QT_AVAILABLE, "Qt runtime required")
 class MoonrakerMJPGImageTests(unittest.TestCase):
+    def test_web_rtc_handoff_keeps_only_the_latest_frame(self):
+        from PyQt6.QtGui import QImage
+        self.item._rtc_generation = 7
+        frames = [QImage(2, 2, QImage.Format.Format_RGB888) for _ in range(10)]
+        for frame in frames:
+            self.item._queue_rtc_frame(frame, 7)
+        self.assertIs(self.item._rtc_pending[0], frames[-1])
+        self.assertTrue(self.item._rtc_wake_pending)
+        self.item._stop_rtc()
+        self.item._queue_rtc_frame(frames[0], 7)
+        self.assertIsNone(self.item._rtc_pending)
+
     def setUp(self):
         self._rt = runtime()
         self.qt = self._rt.__enter__()

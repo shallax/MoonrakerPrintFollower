@@ -3,6 +3,7 @@
 // Licensed under GNU GPLv3 (version 3 only); see LICENSE.
 //
 // Selected release and Git history (newest first; original provenance retained):
+// 2026-12-18 — 6.0.2: Offer WebRTC setup and leave WebRTC connection timing to its stream.
 // 2026-10-18 — 6.0.0: Detect frozen decoded streams and suppress stale Live indicators.
 // 2026-10-12 [5a32b35] Prepare 5.4.0 runtime mirror and follower controls
 // 2026-10-04 [3fda19f] Finish per-camera failure detection controls and training
@@ -10,6 +11,8 @@
 
 import QtQuick 2.15
 import QtQuick.Layouts 1.3
+import QtQuick.Controls 2.15
+import Cura 1.1 as Cura
 import UM 1.5 as UM
 import MoonrakerPrintFollower 1.0
 import "../../resources/theme"
@@ -98,11 +101,12 @@ Item {
     // restart.
     property string _appliedUrl: ""
     property bool _appliedVisible: false
+    property string _appliedRtcMode: ""
     property bool _appliedSnapshotMode: false
     property int _watchdogFrames: 0
     property int _lastFreshFrames: 0
     function checkCameraFreshness() {
-        if (!cameraStallWatchdog.running)
+        if (!cameraStallWatchdog.running || cameraImage.webRtcError.length > 0)
             return;
         var frames = cameraImage.framesDisplayed;
         if (frames === _watchdogFrames && root.printerModel != null)
@@ -165,6 +169,7 @@ Item {
         var text = url != null ? url.toString() : "";
         var shouldRun = visible && text.length > 0;
         var snapshotMode = root.printerModel != null && root.printerModel.cameraSnapshotMode;
+        var rtcMode = root.printerModel != null ? (root.printerModel.cameraWebrtcMode || "") : "";
         // A snapshot URL names a finite request; its query is part of
         // the endpoint (often ?action=snapshot). Stream queries still
         // use the stable key so rotating tokens do not reconnect MJPEG.
@@ -180,7 +185,7 @@ Item {
         if (root.printerModel != null) {
             root.printerModel.cameraPaneTrace(paneId, "applyCamera visible=" + visible + " url=" + shown + " (image was visible=" + cameraImage.visible + ")");
         }
-        if (desiredKey === _appliedUrl && visible === _appliedVisible && snapshotMode === _appliedSnapshotMode) {
+        if (desiredKey === _appliedUrl && visible === _appliedVisible && snapshotMode === _appliedSnapshotMode && rtcMode === _appliedRtcMode) {
             if (root.printerModel != null) {
                 root.printerModel.cameraPaneTrace(paneId, "applyCamera no-op: state unchanged");
             }
@@ -190,6 +195,7 @@ Item {
         try {
             cameraImage.stop();
             cameraImage.snapshotMode = snapshotMode;
+            cameraImage.webRtcMode = rtcMode;
             cameraImage.source = url;
             cameraImage.visible = visible;
             if (!shouldRun) {
@@ -207,6 +213,7 @@ Item {
         _appliedUrl = desiredKey;
         _appliedVisible = visible;
         _appliedSnapshotMode = snapshotMode;
+        _appliedRtcMode = rtcMode;
         if (shouldRun) {
             if (root.printerModel != null) {
                 root.printerModel.cameraPaneTrace(paneId, "applyCamera starting the stream");
@@ -497,6 +504,41 @@ Item {
         font: UM.Theme.getFont("default")
     }
 
+    Cura.MessageDialog {
+        id: webRtcSetupDialog
+        title: "Set up optional WebRTC"
+        text: "Download the WebRTC video packages from PyPI and store them in the plugin's data folder? This enables WebRTC cameras on this computer."
+        standardButtons: Dialog.Yes | Dialog.No
+        anchors.centerIn: Overlay.overlay
+        onAccepted: {
+            if (root.printerModel != null)
+                root.printerModel.startWebRtcSetup();
+        }
+    }
+
+    Column {
+        objectName: "webRtcStatusOverlay"
+        z: 2
+        anchors.centerIn: parent
+        width: Math.max(0, parent.width - 2 * UM.Theme.getSize("default_margin").width)
+        spacing: UM.Theme.getSize("default_margin").height
+        visible: cameraImage.webRtcError.length > 0 && cameraImage.visible
+        UM.Label {
+            width: parent.width
+            text: root.printerModel != null && root.printerModel.webRtcSetupStatus.length > 0 ? root.printerModel.webRtcSetupStatus : cameraImage.webRtcError
+            color: UM.Theme.getColor("text_inactive")
+            wrapMode: Text.WordWrap
+            horizontalAlignment: Text.AlignHCenter
+        }
+        Cura.SecondaryButton {
+            anchors.horizontalCenter: parent.horizontalCenter
+            visible: root.printerModel != null && root.printerModel.webRtcSetupAvailable
+            enabled: root.printerModel != null && !root.printerModel.webRtcSetupBusy
+            text: "Set up WebRTC"
+            onClicked: webRtcSetupDialog.open()
+        }
+    }
+
     Item {
         // The camera frame: the picture's own bounds, and the
         // clip everything riding the picture is held to. A
@@ -534,6 +576,7 @@ Item {
             // instead, closing the continuous stream.
             targetFps: root.printerModel != null ? root.printerModel.cameraFps : 0
             detectionReceiver: root.printerModel
+            cameraController: root.printerModel
             anchors.centerIn: parent
 
             property bool imageRotated: rotation === 90 || rotation === 270
@@ -627,7 +670,8 @@ Item {
             objectName: "cameraStallWatchdog"
             interval: 8000
             repeat: true
-            running: root.configured && cameraImage.visible && root.printerModel != null && root.printerModel.monitorConnected && root.printerModel.webcamStreamEnabled
+            // WebRTC owns its connection and frame timeouts, including slow negotiation.
+            running: root.configured && cameraImage.visible && cameraImage.webRtcMode.length === 0 && root.printerModel != null && root.printerModel.monitorConnected && root.printerModel.webcamStreamEnabled
             onRunningChanged: root._watchdogFrames = cameraImage.framesDisplayed
             onTriggered: root.checkCameraFreshness()
         }

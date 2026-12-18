@@ -3,6 +3,7 @@
 # Licensed under GNU GPLv3 (version 3 only); see LICENSE.
 #
 # Selected release and Git history (newest first; original provenance retained):
+# 2026-12-18 — 6.0.2: Expose WebRTC setup and camera mode in the QML model double.
 # 2026-10-20 — 6.0.0: Probe actual lifecycle owners and enforce QML error boundaries across specialised fixtures.
 # 2026-10-18 — 6.0.0: Exercise decoded camera freshness, recovery state and URL handling.
 # 2026-10-13 Implement interrupted print recovery handover
@@ -107,6 +108,7 @@ if QT_AVAILABLE:
         activeWebcamChanged = pyqtSignal()
         webcamNamesChanged = pyqtSignal()
         cameraFpsChanged = pyqtSignal()
+        webRtcSetupChanged = pyqtSignal()
         webcamStreamEnabledChanged = pyqtSignal()
         detectionChanged = pyqtSignal()
 
@@ -192,6 +194,26 @@ if QT_AVAILABLE:
         @pyqtProperty(bool, notify=cameraFpsChanged)
         def cameraSnapshotMode(self):
             return self._snapshot_available and self._camera_fps <= 5.0
+
+        @pyqtProperty(str, notify=cameraFpsChanged)
+        def cameraWebrtcMode(self):
+            return ""
+
+        @pyqtProperty(bool, notify=webRtcSetupChanged)
+        def webRtcSetupAvailable(self):
+            return False
+
+        @pyqtProperty(bool, notify=webRtcSetupChanged)
+        def webRtcSetupBusy(self):
+            return False
+
+        @pyqtProperty(str, notify=webRtcSetupChanged)
+        def webRtcSetupStatus(self):
+            return ""
+
+        @pyqtSlot()
+        def startWebRtcSetup(self):
+            pass
 
         def set_snapshot_available(self, available):
             self._snapshot_available = bool(available)
