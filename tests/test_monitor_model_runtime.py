@@ -3,6 +3,7 @@
 # Licensed under GNU GPLv3 (version 3 only); see LICENSE.
 #
 # Selected release and Git history (newest first; original provenance retained):
+# 2026-12-18 — 6.0.2: Allow the conditional WebRTC setup prompt in the visibility contract.
 # 2026-12-18 — 6.0.2: Assert the Monitor no longer exposes endstop readouts.
 # 2026-10-20 — 6.0.0: Inspect detection owners and preserve fixed-layout gates after QML extraction.
 # 2026-10-18 — 6.0.0: Verify toolhead cooldown arming without a wall-clock race.
@@ -3910,6 +3911,9 @@ Item {
             "visible: section.currentIndex === 0",
             "visible: section.currentIndex === 1",
             "visible: section.currentIndex === 2",
+            # WebRTC setup is offered only for the selected camera when its runtime is missing.
+            "visible: cameraImage.webRtcError.length > 0 && cameraImage.visible",
+            "visible: root.printerModel != null && root.printerModel.webRtcSetupAvailable",
             "visible: root.model && root.model.needsDownload",
             "visible: root.model && root.model.needsMicrosoftRuntime",
             "visible: root.model && (root.model.busy || root.model.needsDownload)",

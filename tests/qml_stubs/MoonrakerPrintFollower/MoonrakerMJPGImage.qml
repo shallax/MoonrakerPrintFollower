@@ -3,6 +3,7 @@
 // Licensed under GNU GPLv3 (version 3 only); see LICENSE.
 //
 // Selected release and Git history (newest first; original provenance retained):
+// 2026-12-18 — 6.0.2: Expose WebRTC mode and camera controller in the camera stub.
 // 2026-10-18 — 6.0.0: Expose decoded-frame progress for camera freshness tests and captures.
 // 2026-10-03 [4635fb3] Add local failure detection candidate for 5.0.0
 // 2026-09-28 [e1105e4] Poll webcam snapshots at low FPS to save bandwidth
@@ -32,7 +33,10 @@ Item {
     // the real renderer in test_moonraker_mjpg.py).
     property real targetFps: 0
     property bool snapshotMode: false
+    property string webRtcMode: ""
+    property string webRtcError: ""
     property var detectionReceiver: null
+    property var cameraController: null
     property real recentDisplayedFPS: 0
     property int framesDisplayed: 0
     // The ownership counters: the camera start/stop lifecycle tests

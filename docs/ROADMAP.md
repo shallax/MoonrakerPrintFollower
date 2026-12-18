@@ -15,6 +15,12 @@ Release notes are maintained in
 
 ## 6.0.2 release scope
 
+The `codex/release-v6.0.2` candidate adds automatic selection of Creality,
+go2rtc and MediaMTX WebRTC cameras. WebRTC packages are optional and installed
+in the plugin's data folder after consent. Existing MJPEG and snapshot
+streams remain available. Local peers cover signaling and playback; a physical
+Creality printer is still needed to confirm firmware behaviour.
+
 This patch removes the Monitor Endstops readout and its background queries.
 Klipper can reach its idle timeout while Cura remains connected. The Monitor
 regression tests cover HTTP and WebSocket modes across print states. Earlier

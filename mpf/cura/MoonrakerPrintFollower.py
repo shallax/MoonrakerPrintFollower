@@ -3,6 +3,7 @@
 # Licensed under GNU GPLv3 (version 3 only); see LICENSE.
 #
 # Selected Git history (newest first; oldest and latest two content changes):
+# 2026-12-18 — 6.0.2: Expose the follower WebRTC runtime to the output integration.
 # 2026-10-20 — 6.0.0: Share and verify canonical recovery actions across confirmation and execution.
 # 2026-10-13 Implement interrupted print recovery handover
 # 2026-10-08 Add toolhead materials, scene reflections and fan animation
@@ -52,6 +53,8 @@ class MoonrakerPrintFollower(QObject, Extension):
     def persistence(self): return self._runtime.persistence
     @property
     def detection(self): return self._runtime.detection
+    @property
+    def webrtc_runtime(self): return self._runtime.webrtc_runtime
     @property
     def toolhead_models(self): return self._runtime.toolhead_models
     def notice(self): return self._runtime.notice

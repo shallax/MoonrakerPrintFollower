@@ -104,7 +104,7 @@ SIGNAL_GROUPS = (
     ("cameraRefreshChanged", ("cameraRefreshNonce",)),
     ("webcamStreamEnabledChanged", ("webcamStreamEnabled",)),
     ("cameraFpsChanged", ("cameraFps", "cameraFpsMin", "cameraFpsMax",
-                          "cameraSnapshotMaxFps", "cameraSnapshotAvailable", "cameraSnapshotMode")),
+                          "cameraSnapshotMaxFps", "cameraSnapshotAvailable", "cameraSnapshotMode", "cameraWebrtcMode")),
     ("traceCameraTimingChanged", ("traceCameraTiming",)),
     ("cameraRecoveringChanged", ("cameraRecovering",)),
     ("connectionDetailChanged", ("connectionDetail",)),

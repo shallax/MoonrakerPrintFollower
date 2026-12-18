@@ -247,6 +247,8 @@ correct package ownership.
 | `MonitorCamera.py` | Camera selection, transforms, per-printer selection and FPS persistence; chooses the bridged MJPEG stream or snapshot URL at 5 FPS and below when supported | Private configuration store |
 | `CameraControlBar.qml` | Webcam zoom/FPS faces and their shared dock/park rhythm; zoom width is fixed by a measured `800%`, while the FPS face fits its longer rate readout | Camera decoding or persistent configuration |
 | `CameraBridge.py` | The key-carrying camera republisher: an ephemeral loopback listener for configured stream and snapshot requests with the X-Api-Key header, same-origin redirects only, per-connection upstreams | MoonrakerMonitorModel |
+| `WebRtcRuntime.py` | Optional pinned WebRTC package installation, consent and activation | Camera signaling or presentation |
+| `WebRtcStream.py` | WebRTC signaling, peer lifetime, frame pacing and conversion | Qt item state or setup policy |
 | `MoonrakerMJPGImage.py` | Latest-frame MJPEG presentation and bounded snapshot polling; one decode worker uses QImageReader.read, releasing Python's execution lock during native decoding; UI-owned receive, installation and painting | QML camera item |
 | `DetectionAssets.py` | Pinned model and CPU runtime matrix, with host preflight | Network transfers or Qt presentation |
 | `AssetInstaller.py` | Consented, integrity-checked asset downloads (HTTPS at every redirect, fixed size and SHA-256 regardless of CDN host) and guarded runtime extraction | User-interface state |
@@ -1041,6 +1043,15 @@ owns the native decode thread; `CameraStatistics` owns lifetime/interval
 measurements. The `MoonrakerMJPGImage` Qt item retains requests, the single
 decode deadline, stale-result rejection and image installation/painting. The
 parser never reconnects and the decode worker never mutates a QML object.
+
+`MonitorCamera` selects WebRTC from the webcam service or Creality signaling
+path. A configured snapshot remains available at low frame rates. The optional
+`WebRtcRuntime` owns consent, pinned wheel installation and activation in the
+plugin data folder. `WebRtcStream` owns signaling and its peer on a private
+asyncio thread, retires WHEP sessions and converts frames at the display rate.
+The Qt image item holds the latest pending WebRTC frame behind a single queued
+wakeup. Its camera controller supplies setup and signaling capabilities
+separately from the detection receiver.
 
 
 There is one Qt Monitor model, directly derived from Cura's `PrinterOutputModel`.

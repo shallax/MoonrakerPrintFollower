@@ -3,6 +3,7 @@
 # Licensed under GNU GPLv3 (version 3 only); see LICENSE.
 #
 # Selected Git history (newest first; oldest and latest two content changes):
+# 2026-12-18 — 6.0.2: Pass the optional WebRTC runtime to the Monitor model.
 # 2026-10-20 — 6.0.0: Share and verify canonical recovery actions across confirmation and execution.
 # 2026-10-13 Implement interrupted print recovery handover
 # 2026-10-08 Add toolhead materials, scene reflections and fan animation
@@ -285,6 +286,7 @@ class MoonrakerOutputDevicePlugin(OutputDevicePlugin):
                 colour_scheme=self._colour_scheme,
                 index_service=self._follower.index(),
                 detection=getattr(self._follower, "detection", None),
+                webrtc_runtime=getattr(self._follower, "webrtc_runtime", None),
             )
             # The Preview wirings are NOT made here: the grant below
             # attaches them to the current monitor only, and a machine

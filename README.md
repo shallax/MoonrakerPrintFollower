@@ -15,9 +15,34 @@ Moonraker Print Follower is a unified Cura integration for Klipper/Moonraker. It
 
 ## What changed in 6.0.2
 
+The Monitor automatically recognises Creality WebRTC signaling URLs and
+Moonraker go2rtc and MediaMTX webcams. When the optional packages are missing,
+**Set up WebRTC** offers a one-time download inside Cura. Configure the camera
+URL and check the supported platforms in the [camera setup notes](#webrtc-camera-setup).
+Creality was tested with a simulated peer; physical printer verification is
+still needed. MJPEG and snapshot cameras continue to work without this setup.
+
 Remove the Toolhead Endstops readout and its background queries. Klipper can
 now reach its idle timeout without the Monitor resetting it. This also stops
 continuous Stats logging caused by those queries.
+
+### WebRTC camera setup
+
+WebRTC camera support is optional. The Monitor automatically selects it for
+Creality's `/call/webrtc_local` endpoint and Moonraker webcams using the
+`webrtc-go2rtc` or `webrtc-mediamtx` service. Existing MJPEG cameras continue
+to work without additional packages. When a WebRTC camera is selected, choose
+**Set up WebRTC** in the Monitor and approve the download. The plugin installs
+the required packages in its own data folder and retries the stream. Setup
+requires an internet connection and Cura running Python 3.10–3.12 on
+macOS 13+, Windows x64, or glibc 2.28+ Linux x64/ARM64.
+
+For a Creality camera, configure its local HTTP signaling URL as the Moonraker webcam's
+stream URL, for example `http://PRINTER:8000/call/webrtc_local`. The printer
+and Cura must be able to exchange WebRTC media on the local network. The
+FPS control limits display cadence for WebRTC; it does not change the
+camera's transmitted frame rate. A configured snapshot URL can still be
+used at 5 FPS and below.
 
 ## What changed in 6.0.1
 

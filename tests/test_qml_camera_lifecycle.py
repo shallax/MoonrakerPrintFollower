@@ -3,6 +3,7 @@
 # Licensed under GNU GPLv3 (version 3 only); see LICENSE.
 #
 # Selected release and Git history (newest first; original provenance retained):
+# 2026-12-18 — 6.0.2: Check WebRTC setup and negotiation stay clear of the MJPEG watchdog.
 # 2026-10-18 — 6.0.0: Exercise decoded camera freshness, recovery state and URL handling.
 # 2026-10-04 Harden local detection and add per-print mute and monitored regions
 # 2026-09-27 Reduce layer-load overhead and split isolated test domains
@@ -26,6 +27,22 @@ class CameraTitleRowTests(harness.CameraTitleRowTests):
 
 
 class CameraOwnershipTests(harness.CameraOwnershipTests):
+    def test_web_rtc_negotiation_and_setup_are_not_restarted_by_watchdog(self):
+        pane, image = self._mount_pane()
+        model = harness.CameraModelDouble()
+        pane.setProperty("printerModel", model)
+        pane.setProperty("configured", True)
+        self._apply(pane, "http://127.0.0.1:59999/call/webrtc_local", True)
+        image.setProperty("webRtcMode", "creality")
+        watchdog = pane.findChild(harness.QObject, "cameraStallWatchdog")
+        self.assertFalse(watchdog.property("running"))
+        image.setProperty("webRtcError", "Set up WebRTC")
+        self.pump()
+        overlay = pane.findChild(harness.QObject, "webRtcStatusOverlay")
+        self.assertTrue(overlay.property("visible"))
+        watchdog.triggered.emit()
+        self.assertEqual(model.camera_stalls, 0)
+
     def test_frozen_existing_frame_reports_stall_and_live_waits_for_fresh_frames(self):
         pane, image = self._mount_pane()
         model = harness.CameraModelDouble(fps=.5)
