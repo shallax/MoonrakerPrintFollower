@@ -3,6 +3,7 @@
 # Licensed under GNU GPLv3 (version 3 only); see LICENSE.
 #
 # Selected Git history (newest first; oldest and latest two content changes):
+# 2026-12-18 — 6.0.2: Install the WebRTC test stack for local coverage.
 # 2026-12-18 — 6.0.2: Refresh available Ubuntu wget and Mesa package pins.
 # 2026-10-12 Match capture X11 development pin to Ubuntu security runtime
 # 2026-10-06 Add custom toolheads and lighting for v5.2.0
@@ -78,6 +79,10 @@ WORKDIR /work
 COPY tools/check_qml_format.sh /usr/local/bin/check_qml_format
 RUN chmod +x /usr/local/bin/check_qml_format \
     && ln -s /usr/lib/qt6/bin/qmlformat /usr/local/bin/qmlformat
+
+COPY tools/webrtc-test-requirements.txt /tmp/webrtc-test-requirements.txt
+RUN pip install --no-cache-dir -r /tmp/webrtc-test-requirements.txt \
+    && rm /tmp/webrtc-test-requirements.txt
 
 CMD ["sh", "-c", "python3 -m compileall -q mpf tools tests \
     && python3 tools/build_shaders.py \

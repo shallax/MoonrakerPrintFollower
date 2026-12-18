@@ -5,7 +5,7 @@
 # Selected Git history (newest first; oldest and latest two content changes):
 # 2026-09-08 Development tooling: pinned container, quality gates and the Makefile
 
-# The image only COPYs one helper script; keep the build context small
+# Keep the build context small
 # (the CI Screenshot sync job and docker_gates.sh both build from ".").
 .git
 dist
