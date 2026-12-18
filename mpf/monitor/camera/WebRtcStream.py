@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 #
 # Selected release and Git history (newest first):
+# 2026-12-18 — 6.0.2: Reject signaling redirects and bound go2rtc negotiation.
 # 2026-12-18 — 6.0.2: Receive Creality, go2rtc and WHEP video with bounded frame pacing.
 """Receive local WebRTC camera frames on a private asyncio loop.
 
@@ -14,6 +15,10 @@ import json
 import threading
 import time
 from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit, urlunsplit
+
+_SIGNALING_TIMEOUT = 25
+_MAX_EARLY_CANDIDATES = 64
+_MAX_ICE_CANDIDATE_LENGTH = 4096
 
 
 def camera_transport(camera, url):
@@ -62,6 +67,34 @@ async def _close_whep(session, url, headers):
 async def _cancel_task(task):
     task.cancel()
     await asyncio.gather(task, return_exceptions=True)
+
+
+async def _reject_signaling_redirect(_session, _context, _params):
+    # ws_connect follows redirects by default and does not strip X-Api-Key.
+    raise RuntimeError("Camera signaling redirects are not allowed")
+
+
+async def _go2rtc_offer(session, url, headers, sdp):
+    from aiohttp import WSMsgType
+
+    ws = await session.ws_connect(url, headers=headers)
+    await ws.send_json({"type": "webrtc/offer", "value": sdp})
+    candidates = []
+    while True:
+        message = await ws.receive()
+        if message.type == WSMsgType.TEXT:
+            data = json.loads(message.data)
+            if data.get("type") == "webrtc/answer":
+                return ws, data["value"], candidates
+            if data.get("type") == "webrtc/candidate" and (candidate := data.get("value")):
+                if (not isinstance(candidate, str) or len(candidate) > _MAX_ICE_CANDIDATE_LENGTH
+                        or len(candidates) >= _MAX_EARLY_CANDIDATES):
+                    raise RuntimeError("Camera sent invalid or excessive early ICE candidates")
+                candidates.append(candidate)
+            if data.get("type") == "error":
+                raise RuntimeError("Camera signaling failed")
+        elif message.type in (WSMsgType.CLOSE, WSMsgType.CLOSED, WSMsgType.ERROR):
+            raise RuntimeError("Camera signaling closed")
 
 
 class WebRtcStream:
@@ -135,28 +168,14 @@ class WebRtcStream:
             await pc.setLocalDescription(offer)
             sdp = pc.localDescription.sdp
             url = signaling_url(self.url, self.dialect)
-            timeout = aiohttp.ClientTimeout(total=25)
-            async with aiohttp.ClientSession(timeout=timeout) as session, AsyncExitStack() as cleanup:
+            timeout = aiohttp.ClientTimeout(total=_SIGNALING_TIMEOUT)
+            trace = aiohttp.TraceConfig()
+            trace.on_request_redirect.append(_reject_signaling_redirect)
+            async with aiohttp.ClientSession(timeout=timeout, trace_configs=[trace]) as session, AsyncExitStack() as cleanup:
                 ws = None
-                candidates_task = None
-                early_candidates = []
                 if self.dialect == "go2rtc":
-                    ws = await session.ws_connect(url, headers=headers)
-                    await ws.send_json({"type": "webrtc/offer", "value": sdp})
-                    while True:
-                        message = await asyncio.wait_for(ws.receive(), 25)
-                        if message.type == aiohttp.WSMsgType.TEXT:
-                            data = json.loads(message.data)
-                            if data.get("type") == "webrtc/answer":
-                                answer = data["value"]
-                                break
-                            if data.get("type") == "webrtc/candidate" and data.get("value"):
-                                early_candidates.append(data["value"])
-                            if data.get("type") == "error":
-                                raise RuntimeError("Camera signaling failed")
-                        elif message.type in (aiohttp.WSMsgType.CLOSE, aiohttp.WSMsgType.CLOSED,
-                                              aiohttp.WSMsgType.ERROR):
-                            raise RuntimeError("Camera signaling closed")
+                    ws, answer, early_candidates = await asyncio.wait_for(
+                        _go2rtc_offer(session, url, headers, sdp), _SIGNALING_TIMEOUT)
                 else:
                     body = sdp.encode()
                     content_type = "application/sdp"

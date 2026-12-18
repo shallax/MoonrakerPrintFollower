@@ -10,6 +10,9 @@ covering Creality, go2rtc, WHEP and WHEP negotiation failure. These tests use
 simulated peers. Physical Creality playback, reconnection and Klipper idle
 timeout behaviour still need confirmation on a printer.
 
+The loopback suite also checks that go2rtc rejects signaling redirects and
+ends negotiation when the answer deadline or early ICE candidate limit is hit.
+
 Run `make run_tests`, `make package` and `make library` for the local
 checks. The tag workflow runs the full release gate, including installed-Cura
 and platform coverage. The Linux Python 3.12 coverage job and the local

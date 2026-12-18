@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 #
 # Selected release and Git history (newest first):
+# 2026-12-18 — 6.0.2: Verify redirect rejection and bounded go2rtc negotiation.
 # 2026-12-18 — 6.0.2: Exercise signaling, trickle ICE, frame pacing and session retirement.
 """Optional local WebRTC integration tests. No printer or internet is required."""
 import asyncio
@@ -28,6 +29,8 @@ class WebRtcLoopbackTests(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(self.addresses.stop)
         self.peers = []
         self.whep_deleted = asyncio.Event()
+        self.redirect_followed = asyncio.Event()
+        self.signaling_updates = 0
 
         async def answer(sdp):
             peer = RTCPeerConnection(RTCConfiguration(iceServers=[]))
@@ -45,24 +48,41 @@ class WebRtcLoopbackTests(unittest.IsolatedAsyncioTestCase):
             return web.json_response(reply)
 
         async def go2rtc(request):
+            source = request.query.get("src")
+            if source == "redirect":
+                raise web.HTTPFound(location="/redirect-target")
             socket = web.WebSocketResponse()
             await socket.prepare(request)
             offer = await socket.receive_json()
             self.assertEqual(offer["type"], "webrtc/offer")
-            if request.query.get("src") == "error":
+            if source == "error":
                 await socket.send_json({"type": "error"})
                 return socket
-            if request.query.get("src") == "closed":
+            if source == "closed":
                 await socket.close()
                 return socket
+            if source == "waiting":
+                while True:
+                    try:
+                        await asyncio.wait_for(socket.receive(), 0.02)
+                        return socket
+                    except asyncio.TimeoutError:
+                        await socket.send_json({"type": "status", "value": "waiting"})
+                        self.signaling_updates += 1
             sdp = await answer(offer["value"])
             candidate = next(line[2:] for line in sdp.splitlines() if line.startswith("a=candidate:"))
+            if source == "two-early":
+                await socket.send_json({"type": "webrtc/candidate", "value": candidate})
             await socket.send_json({"type": "webrtc/candidate", "value": candidate})
             await socket.send_json({"type": "webrtc/answer", "value": sdp})
             await socket.send_json({"type": "webrtc/candidate", "value": candidate})
             async for _ in socket:
                 pass
             return socket
+
+        async def redirect_target(_request):
+            self.redirect_followed.set()
+            return web.Response()
 
         async def whep(request):
             sdp = await request.text()
@@ -77,6 +97,7 @@ class WebRtcLoopbackTests(unittest.IsolatedAsyncioTestCase):
         app = web.Application()
         app.router.add_post("/call/webrtc_local", creality)
         app.router.add_get("/api/ws", go2rtc)
+        app.router.add_get("/redirect-target", redirect_target)
         app.router.add_post("/{stream}/whep", whep)
         app.router.add_delete("/session/1", delete_session)
         self.runner = web.AppRunner(app)
@@ -139,7 +160,7 @@ class WebRtcLoopbackTests(unittest.IsolatedAsyncioTestCase):
         await self.receive_frames("/front/whep", "whep")
         await asyncio.wait_for(self.whep_deleted.wait(), 5)
 
-    async def stream_failure(self, path, dialect):
+    async def stream_failure(self, path, dialect, timeout=20):
         from mpf.monitor.camera.WebRtcStream import WebRtcStream
         loop = asyncio.get_running_loop()
         failure = loop.create_future()
@@ -150,7 +171,7 @@ class WebRtcLoopbackTests(unittest.IsolatedAsyncioTestCase):
                               lambda error: loop.call_soon_threadsafe(failure.set_result, error))
         stream.start()
         try:
-            return await asyncio.wait_for(failure, 20)
+            return await asyncio.wait_for(failure, timeout)
         finally:
             stream.stop()
 
@@ -162,6 +183,21 @@ class WebRtcLoopbackTests(unittest.IsolatedAsyncioTestCase):
         for result in ("error", "closed"):
             with self.subTest(result=result):
                 self.assertEqual(await self.stream_failure("/api/ws?src=" + result, "go2rtc"), "RuntimeError")
+
+    async def test_go2rtc_rejects_redirect_without_contacting_next_url(self):
+        self.assertEqual(await self.stream_failure("/api/ws?src=redirect", "go2rtc"), "RuntimeError")
+        self.assertFalse(self.redirect_followed.is_set())
+
+    async def test_go2rtc_expires_without_an_answer_despite_signaling_updates(self):
+        from mpf.monitor.camera import WebRtcStream
+        with patch.object(WebRtcStream, "_SIGNALING_TIMEOUT", 1):
+            self.assertEqual(await self.stream_failure("/api/ws?src=waiting", "go2rtc", timeout=5), "TimeoutError")
+        self.assertGreater(self.signaling_updates, 1)
+
+    async def test_go2rtc_rejects_candidates_above_the_early_limit(self):
+        from mpf.monitor.camera import WebRtcStream
+        with patch.object(WebRtcStream, "_MAX_EARLY_CANDIDATES", 1):
+            self.assertEqual(await self.stream_failure("/api/ws?src=two-early", "go2rtc"), "RuntimeError")
 
     async def test_cancel_before_negotiation_never_opens_a_peer(self):
         from mpf.monitor.camera.WebRtcStream import WebRtcStream
