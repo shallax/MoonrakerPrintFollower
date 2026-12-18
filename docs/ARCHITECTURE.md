@@ -1054,6 +1054,8 @@ H.264 keyframes from high-bitrate webcams. It is local to the peer, not a
 change to aiortc defaults or the queue of decoded frames.
 Signaling never follows redirects. go2rtc has one deadline for the offer and
 answer exchange and holds only a bounded set of pre-answer ICE candidates.
+HTTPS and WSS signaling retain the default trust store and add Cura's bundled
+CA certificates, since frozen Cura may have no default OpenSSL CA file.
 The Qt image item holds the latest pending WebRTC frame behind a single queued
 wakeup. Its camera controller supplies setup and signaling capabilities
 separately from the detection receiver.

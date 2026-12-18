@@ -83,6 +83,17 @@ def _unpack_wheel(archive, destination):
                 shutil.copyfileobj(source, target)
 
 
+def verified_tls_context():
+    """Keep default trust and add the CA bundle shipped with frozen Cura."""
+    context = ssl.create_default_context()
+    try:
+        import certifi
+    except ImportError:
+        return context
+    context.load_verify_locations(cafile=certifi.where())
+    return context
+
+
 def install_wheels(root, target, cancel, progress):
     wheels = wheel_set(target)
     root = Path(root)
@@ -93,11 +104,7 @@ def install_wheels(root, target, cancel, progress):
         return destination
     stage = Path(tempfile.mkdtemp(prefix=".webrtc-", dir=root))
     try:
-        try:
-            import certifi
-            context = ssl.create_default_context(cafile=certifi.where())
-        except ImportError:
-            context = ssl.create_default_context()
+        context = verified_tls_context()
         for index, (url, digest) in enumerate(wheels):
             if urlsplit(url).scheme != "https" or urlsplit(url).hostname != "files.pythonhosted.org":
                 raise ValueError("Unexpected WebRTC package source.")
