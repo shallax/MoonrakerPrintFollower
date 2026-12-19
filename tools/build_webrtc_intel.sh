@@ -68,11 +68,12 @@ export RUSTFLAGS="-C link-arg=-Wl,-adhoc_codesign --remap-path-prefix=$work=/bui
 tar -xf sources/openssl-3.5.10.tar.gz
 (
     cd openssl-3.5.10
-    ./Configure darwin64-x86_64-cc no-shared no-module -fPIC --prefix="$work/openssl"
+    ./Configure darwin64-x86_64-cc no-shared no-module -fPIC \
+        "-ffile-prefix-map=$work=/build" --prefix=/opt/mpf/webrtc-openssl
     make -j 4 build_libs
-    make install_dev
+    make "DESTDIR=$work" install_dev
 )
-export OPENSSL_STATIC=1 OPENSSL_DIR="$work/openssl"
+export OPENSSL_STATIC=1 OPENSSL_DIR="$work/opt/mpf/webrtc-openssl"
 
 cat >sources/build-requirements.txt <<'EOF'
 cffi==2.1.1 --hash=sha256:c8c69575568085ba0b1b10c0249d779a214aea6f6522e949a0fc9fb0fcb449d0
@@ -116,5 +117,26 @@ cp "$root/tools/build_webrtc_intel.sh" sources/
     rustc -vV
     shasum -a 256 "$wheel" | awk '{print "Wheel SHA-256: " $1}'
 } >sources/build-provenance.txt
-tar -czf "$output/webrtc-intel-source-and-notices.tar.gz" -C sources .
+"$python" - "$output" <<'PY'
+import gzip
+import os
+from pathlib import Path
+import sys
+import tarfile
+
+epoch = int(os.environ["SOURCE_DATE_EPOCH"])
+
+
+def normalize(entry):
+    entry.mtime = epoch
+    entry.uid = entry.gid = 0
+    entry.uname = entry.gname = ""
+    return entry
+
+
+target = Path(sys.argv[1]) / "webrtc-intel-source-and-notices.tar.gz"
+with target.open("wb") as stream, gzip.GzipFile(fileobj=stream, mtime=epoch, filename="") as gz:
+    with tarfile.open(fileobj=gz, mode="w") as archive:
+        archive.add("sources", arcname=".", filter=normalize)
+PY
 (cd "$output" && shasum -a 256 "$(basename "$wheel")" webrtc-intel-source-and-notices.tar.gz)
