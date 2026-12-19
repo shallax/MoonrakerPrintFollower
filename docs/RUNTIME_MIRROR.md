@@ -1,11 +1,11 @@
 # Optional runtime mirror
 
 The `v5.4.0` release hosts every optional download selected by the plugin.
-The tag workflow stages the pinned bytes, uploads them to a draft release and
-checks GitHub's stored size and digest before publication. The public release
-requires the corresponding-source and notices companion plus a full direct-URL
-download check. Binary/model payloads stay outside the plugin package and Git
-history.
+Qualification stages the pinned bytes; promotion uploads the same verified
+candidate to a draft and checks GitHub's stored size and digest. The public
+release requires the corresponding-source and notices companion plus a full
+direct-URL download check. Binary/model payloads stay outside the plugin
+package and Git history.
 
 ## Intel macOS WebRTC wheel
 
@@ -26,12 +26,46 @@ The installer accepts that one GitHub Release artifact only on Intel macOS
 and still enforces the wheel digest, exact size and HTTPS redirect origin.
 
 Release staging verifies both Intel assets independently of the unchanged
-older runtime companion. For the first publication it retrieves the
-successful, pinned Intel workflow's artifacts; subsequent releases can copy
-the exact bytes from the pinned public release. The Intel companion contains
-the upstream sources, Rust dependency sources and notices, and the build
-recipe and provenance. Run the release verifier with `--public-downloads`
-after publication, including after a same-version replacement.
+older runtime companion. It copies the exact bytes from the pinned public
+release when available (`v6.0.2` for the current Intel build). If that release
+is not available yet, staging pulls the retained GHCR archive by the
+`archive_digest` pinned in `webrtc-intel-release.json`. It copies the two
+files out without running the image and verifies both byte pins. The Intel
+companion contains the upstream sources, Rust dependency sources and notices,
+and the build recipe and provenance. Run the release verifier with
+`--public-downloads` after publication.
+
+For a new Intel build, do not rely on the temporary Actions artifact. After
+reviewing the successful upstream workflow and setting its run, commit and
+byte pins, export and verify its original output while it is still available:
+
+```sh
+python tools/stage_webrtc_intel_release.py /path/to/empty-intel-archive --from-build
+```
+
+Keep both files and the build/run record in the maintainer's release records.
+Before qualifying the first plugin release using those bytes, archive the
+exported files in the repository's GHCR package. Use a uniquely named
+`run-<run-id>` tag to retain the manifest, not `latest`; the reviewed pin is
+the OCI digest (`sha256:…`), not this mutable tag.
+
+```sh
+docker buildx build --platform linux/amd64 --provenance=false --push \
+  -t "ghcr.io/shallax/mpf-intel-webrtc-archive:run-${RUN_ID}" \
+  -f - /path/to/empty-intel-archive <<'DOCKERFILE'
+FROM scratch
+LABEL org.opencontainers.image.source="https://github.com/shallax/MoonrakerPrintFollower"
+COPY . /assets/
+DOCKERFILE
+```
+
+Set `RUN_ID` to the checked run ID. Record the pushed digest as
+`archive_digest`, grant this repository Actions **read** access to the GHCR
+package, and retain the version and run tag (exclude them from registry cleanup).
+The maintainer performs this separate archive write with an authorized registry
+account; qualifying and promoting a plugin release never run the Intel builder
+or write the archive. Keep the mirrored public release and archive available
+even after Actions artifacts expire.
 
 ## Publication record
 
@@ -111,7 +145,7 @@ Use public download URLs without API discovery or an account requirement.
 Workflow artifacts expire and require repository access; they are unsuitable
 as the persistent runtime download endpoint.
 
-The tag workflow stages the companion with `tools/stage_runtime_companion.py`
+Qualification stages the companion with `tools/stage_runtime_companion.py`
 and requires its pinned size and SHA-256 in the uploaded-asset verifier. It keeps
 the original archive bytes and internal directory provenance, while naming the
 release asset for the new tag. A changed payload name, size or hash refuses

@@ -126,9 +126,16 @@ are visible; a Python 3.14 patch release difference is acceptable.
 - For local full validation, `make all` runs shader compilation, lint, the
   full suite, fresh captures, capture determinism, package verification and
   the local package snapshot and installed-library verification in that order. GitHub CI enforces the full suite
-  on pushes and pull requests; the pre-commit hook runs fast checks only.
+  on standalone branch pushes and pull requests; the pre-commit hook runs
+  fast checks only. Default-branch pushes always run **Branch CI**. Other
+  pushes use that workflow unless **CI** already has a qualifying run for
+  the same open PR, source repository, branch and commit. If Actions
+  cannot verify the match, it runs both rather than losing validation.
+  The push workflow never cancels or supplies the required PR checks.
 - **To run a subset of the tests, use `make test_files`, never one
-  `unittest` invocation naming several files.** A single
+  `unittest` invocation naming several files.** For a fast local loop, run
+  `make test_files FILES="tests.test_monitor_qml_contracts tests.test_index"`
+  with the dotted module names for the files you changed. A single
   `python3 -m unittest tests.a tests.b tests.c` runs those files
   SERIALLY inside one process — that is where the minutes go — and the
   real-Qt files cannot share a process in any case: the QML domain files
@@ -139,9 +146,12 @@ are visible; a Python 3.14 patch release difference is acceptable.
   workers at a time (native default: core count capped at 16; Linux
   container `test_files` default: 8), one log and one verdict line per
   file, and a non-zero exit if ANY file fails. It never reports a pass for an empty
-  list. CI runs the full suite once per Python version; the 3.12 matrix leg
-  measures coverage during that run. Its optional Codecov JUnit report then
-  repeats the tests on 3.12 only, in isolated files (`JOBS`, default 2).
+  list. CI runs the full suite once per Python version. The 3.12 coverage
+  workers emit JUnit and per-module process timings (including startup) during
+  that same run, including the nested harness modules. Download
+  `python-312-test-reports` on a passing or failing test run; Codecov receives
+  the same JUnit report. The seek performance test still runs alone, without
+  coverage instrumentation.
   Qt raster-drain tests use wall-clock deadlines alongside event-loop-turn
   floors: workers run on real threads even when the follower clock is
   simulated, so a fixed turn count can expire before a loaded Windows
@@ -415,19 +425,60 @@ merely fixed forward (the 2026-09-11 amendment).
 
 ## Release workflow
 
-Branch pushes run `ci.yml` with its normal lint, test, build and capture
-stages. Pull requests run that same CI suite plus the full Cura release
-gate in the same workflow. A push to a branch with an open PR also
-runs the normal CI suite, so both events exercise the common checks
-independently and expose intermittent failures. Lint completes before
-the builds and suites; the full Cura gate waits for the native builds,
-Linux Qt suites, repeat-boot smoke, and package scan. CI builds one Linux
-package artifact and uses it for the smoke and gate runs; native package
-builds separately verify macOS and Windows. CI also runs on its weekly schedule
-and when manually dispatched. A version tag runs `release.yml` only when
-it points to the current `main` HEAD. That workflow publishes the harness
-image, calls the shared CI package, test and Cura gate jobs, then publishes
-the verified release artifacts.
+Branch pushes go through `branch-ci.yml`, which calls `ci.yml` for the
+normal lint, test, build and capture stages unless a qualifying PR run
+already covers that exact push. Pull requests run those checks plus the
+full Cura release gate directly in `ci.yml`. Lint completes before the
+builds and suites; the full Cura gate waits for the native builds, Linux
+Qt suites, repeat-boot smoke, and package scan. CI builds one Linux
+package artifact for the smoke and gate runs; native package builds
+separately verify macOS and Windows. CI also runs on its weekly schedule
+and when manually dispatched.
+
+Prefer qualifying before creating a tag:
+
+1. On current upstream `main`, run `gh workflow run release-qualify.yml
+   --ref main -f commit=<full-sha> -f tag=vX.Y.Z`. The commit must match
+   the dispatch, current `main`, and both plugin version manifests. No tag is
+   needed. This runs the release checks and seals the plugin, source archive,
+   reusable wheel, runtime mirrors, notices, and release notes as one Actions
+   artifact named `release-candidate-<attempt>`. It does not write tags,
+   releases or registry packages.
+2. Wait for the run to succeed. Download that attempt's candidate
+   (`gh run download <run-id> -n release-candidate-<attempt>`) and use its
+   `.curapackage` for the manual smoke checks below. Keep the candidate and
+   `release-candidate.json` in the maintainer's release records if evidence
+   is needed beyond the 30-day Actions artifact retention. Keep native
+   Intel inputs separately as described in [the runtime mirror guide](RUNTIME_MIRROR.md).
+3. While `main` still points to that commit, run `gh workflow run release.yml
+   --ref main -f commit=<full-sha> -f tag=vX.Y.Z -f qualification_run=<run-id>`.
+   Promotion accepts only the completed, successful upstream `main` qualification
+   for that commit and attempt. It downloads the immutable artifact by ID,
+   validates the full inventory, sizes and digests before writing, creates the
+   missing tag at that SHA, and creates a **draft** with the same bytes. It
+   verifies GitHub's stored assets, including the candidate manifest. Promotion
+   never rebuilds release assets or publishes a draft; the separate harness
+   image refresh maintains the shared build cache.
+
+Pushing a version tag directly remains supported: if it points to current
+`main`, the tag run qualifies and creates a draft from its own attempt's
+candidate. A feature-branch tag, moved tag, stale main SHA, failed run, or
+expired/deleted candidate cannot be promoted. For an expired candidate,
+qualify again; an operator backup is evidence, not a way around workflow
+provenance checks. Start a fresh qualification run if a partial rerun did not
+produce a candidate for its final attempt. Promotion never overwrites a release:
+it accepts an existing draft with the exact assets without changes, refuses a
+public release, and requires manual inspection/removal of an incomplete or
+differing draft before retrying.
+Do not publish in the GitHub UI until the workflow has verified the draft.
+
+Only trusted maintainers should have upstream workflow/ref write access.
+Protect `main`, restrict `v*` tag creation and updates, and keep edits to the
+release workflows under review. Dispatch only on upstream `main`; the
+qualification jobs cannot write releases or registry packages. Promotion code
+comes from the trusted ref, never the downloaded artifact. Release write
+permission goes only to the draft job, and registry write only to the
+separate harness refresh. Do not add a fork or PR trigger to either path.
 
 New releases follow the `/new-feature` skill (`.claude/skills/new-feature/SKILL.md`):
 plan with real push-back → one round-1 critic
@@ -471,8 +522,8 @@ change together:
    at the top; label older harness audits as historical
 8. Source headers — complete the end-of-cycle history review below, including
    fixes made after the first release candidate, before building final archives.
-9. At release time, Git tag — `v<version>`; the release workflow validates the
-   tag against both version fields and fails on mismatch
+9. At release time, Git tag — `v<version>`; the release workflow validates it
+   against both version fields and creates it at promotion if it does not exist
 
 The version test asserts `package_version` and `plugin` `version` stay in
 sync; `make library` also checks the wheel version against both manifests. The
@@ -995,30 +1046,29 @@ Local checks (the hook runs lint/static checks, not the full suite):
     make run_tests   # intentional full local suite, once per file
 
 CI runs the same checks (the `lint` job) plus the full suite including the
-real-Qt tests (PyQt6 6.11.0). The release workflow on tag push additionally
+real-Qt tests (PyQt6 6.11.0). Release qualification additionally
 builds reproducible archives and verifies source/package byte parity and the
-Marketplace layout. Its reusable CI runs the artifact scan despite the tag's
+Marketplace layout. Its reusable CI runs the artifact scan despite release mode's
 intentionally skipped lint job, then requires the package, scan and full Cura
 gate and the native CAD conversion matrix to succeed before publication; a
-skipped required check fails the release. The CAD matrix runs on tags even
-though lint is intentionally skipped.
-The tag workflow prepares a draft GitHub release after those gates. It stages
+skipped required check fails qualification.
+After those gates, qualification stages
 and hashes all optional runtime assets, copies them from `v5.4.0` for later
-versions, uploads the plugin and runtime files, and compares GitHub's stored
-digests to the pins. It also stages the pinned corresponding-source and notices
+versions, and binds the plugin and runtime files to the candidate manifest. It
+also stages the pinned corresponding-source and notices
 companion from `v5.4.0`, verifies that its covered runtime payloads are unchanged,
-and requires its exact size and digest before the draft job succeeds. The archive
+and requires its exact size and digest before promotion. The archive
 stays outside Git. If runtime pins change, audit and pin a new matching companion
 in `tools/stage_runtime_companion.py`; never reuse the old bundle merely to pass
 the gate. Run `python tools/verify_runtime_release.py vX.Y.Z --require-companion`
 before making the draft public. After publication, run it again with
 `--require-companion --public-downloads` to hash the direct URLs used by the
 plugin. Never publish a release whose companion or selected assets are missing.
-Before tagging, run the smoke checks the harness cannot
-cover (the full matrix from the panel round, restored after a
+Before promoting (or pushing a version tag), run the smoke checks the harness
+cannot cover (the full matrix from the panel round, restored after a
 transcription drift):
 
-- Real QML rendering on the tag-built artifact (not a stale local build).
+- Real QML rendering on the qualified artifact (not a stale local build).
 - Native nozzle/bed-mesh integration in the Preview.
 - Cura file-writer compatibility (save/upload paths).
 - Multi-printer interaction and large files.
@@ -1035,7 +1085,7 @@ transcription drift):
 - Multi-hour Canvas/CPU sanity while printing.
 - One old + one current Cura (the README claims Cura 5.7-5.14.0 /
   SDK 8.7-8.13).
-Once the workflow's tag-built artifacts exist, unpack the curapackage and
+Once the candidate artifacts exist, unpack the curapackage and
 grep the shipped QML/Python for the verification markers — no `BISECT`,
 no `visible: false` console gate or endstop query,
 no `~` backup files — before announcing; a stale local `dist/` build can

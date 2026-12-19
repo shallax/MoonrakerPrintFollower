@@ -161,7 +161,8 @@ INSTALLER_DIR="${RUNNER_TEMP:-${TMPDIR:-/tmp}}/cura-installers"
 mkdir -p "$INSTALLER_DIR"
 
 APP="/Applications/UltiMaker-Cura.app"
-STASH="$INSTALLER_DIR/cura-disabled-plugins"
+# Share downloads across units on one runner, not the bundle modifications.
+STASH="$(mktemp -d "$WORK_DIR/cura-disabled-plugins.XXXXXX")"
 
 # One run per machine at a time: a second run restages the config tree
 # and kills the first run's Cura mid-scenario. A holder that died

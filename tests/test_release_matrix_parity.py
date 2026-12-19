@@ -11,9 +11,9 @@
 """The release-matrix parity gate: the GitHub PR CI workflow's
 logical units must match the local canonical release gate's units —
 the 4.5.0 drift class where units existed in one place and never ran
-in the other. A controlled text parser reads both declarations (the
-workflow's UNITS JSON and matrix list, the local script's UNITS
-construction) and compares their logical units, modes and groups
+in the other. A controlled text parser reads the inventory and matrix list
+alongside the local script's UNITS construction and compares their logical
+units, modes and groups
 against one canonical list; a deliberate change to either side must
 change the other in the same commit or this test names the drift."""
 from __future__ import annotations
@@ -22,6 +22,9 @@ import json
 import pathlib
 import re
 import unittest
+
+from tools.gate_units import load as workflow_units
+from tools.release_candidate import notes
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 WORKFLOW = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
@@ -68,14 +71,6 @@ EXPECTED_SWEEP_UNITS = ("smoke",) + LOCAL_GROUPS + ("firstinstall",)
 EXPECTED_SWEEP_VERSIONS = (
     "5.7.0", "5.8.0", "5.9.0", "5.10.0", "5.11.0", "5.12.0", "5.13.0", "5.14.0",
 )
-
-
-def workflow_units():
-    """The workflow's UNITS declaration: name -> {mode, group}."""
-    match = re.search(r"UNITS: '(\{[^\n]*\})'", WORKFLOW)
-    if not match:
-        raise AssertionError("ci.yml's UNITS declaration was not found")
-    return json.loads(match.group(1))
 
 
 def sweep_units():
@@ -244,13 +239,12 @@ class ReleaseNotesContractTests(unittest.TestCase):
     def test_current_changelog_section_matches_tag_release_extraction(self):
         package = json.loads((ROOT / "package.json").read_text(encoding="utf-8"))
         version = package["package_version"]
-        workflow = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
         changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
-        self.assertIn('marker = f"## {version}\\n"', workflow)
         marker = f"## {version}\n"
         self.assertIn(marker, changelog)
-        notes = changelog.split(marker, 1)[1].split("\n## ", 1)[0].strip()
-        self.assertTrue(notes, "tag release would publish empty notes")
+        section = changelog.split(marker, 1)[1].split("\n## ", 1)[0].strip()
+        self.assertTrue(section, "tag release would publish empty notes")
+        self.assertTrue(notes(f"v{version}").startswith(section + "\n\n"))
 
 
 if __name__ == "__main__":

@@ -96,7 +96,7 @@ class RuntimeCompanionTests(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, "redistribution companion"):
                         release.main()
 
-    def test_initial_intel_release_requires_both_exact_build_assets(self):
+    def test_initial_intel_release_requires_both_exact_durable_archived_assets(self):
         release_pin = {"tag": "v6.0.2"}
         payloads = {"wheel": b"tested Intel wheel", "companion": b"audited source and notices"}
         for kind, data in payloads.items():
@@ -109,7 +109,8 @@ class RuntimeCompanionTests(unittest.TestCase):
         for corrupt in (True, False):
             with self.subTest(corrupt=corrupt), tempfile.TemporaryDirectory() as temporary, \
                     patch.object(webrtc, "stage", side_effect=webrtc.HTTPError("", 404, "", None, None)), \
-                    patch.object(webrtc, "fetch_build", side_effect=artifact):
+                    patch.object(webrtc, "fetch_archive", side_effect=artifact), \
+                    patch.object(webrtc, "fetch_build", side_effect=AssertionError("expiring artifact")):
                 directory = Path(temporary)
                 if corrupt:
                     with self.assertRaisesRegex(ValueError, "do not match"):
@@ -123,7 +124,7 @@ class RuntimeCompanionTests(unittest.TestCase):
         release_pin = {"tag": "v6.0.2", "wheel": {"name": "wheel"}, "companion": {"name": "companion"}}
         with tempfile.TemporaryDirectory() as temporary, \
                 patch.object(webrtc, "stage", side_effect=ValueError("Source failed pinned integrity check")), \
-                patch.object(webrtc, "fetch_build") as fetch:
+                patch.object(webrtc, "fetch_archive") as fetch:
             with self.assertRaisesRegex(ValueError, "pinned integrity"):
                 webrtc.stage_intel(Path(temporary), release_pin)
             fetch.assert_not_called()
@@ -143,6 +144,29 @@ class RuntimeCompanionTests(unittest.TestCase):
                     self.assertRaisesRegex(ValueError, "not successful native Intel workflow output"):
                 webrtc.fetch_build(release_pin, Path("unused"))
             download.assert_not_called()
+
+    def test_intel_archive_pulls_only_the_digest_and_never_starts_the_image(self):
+        digest = "sha256:" + "a" * 64
+        pin = {"tag": "v6.0.2", "archive_digest": digest,
+               "wheel": {"name": "wheel"}, "companion": {"name": "companion"}}
+        with patch.object(webrtc.subprocess, "check_output", return_value="container\n") as create, \
+                patch.object(webrtc.subprocess, "run") as docker:
+            webrtc.fetch_archive(pin, Path("fixture"))
+        image = f"ghcr.io/shallax/mpf-intel-webrtc-archive@{digest}"
+        create.assert_called_once_with(
+            ["docker", "create", "--platform", "linux/amd64", image, "/not-executed"], text=True,
+        )
+        self.assertEqual([call.args[0][1] for call in docker.call_args_list], ["pull", "cp", "cp", "rm"])
+        self.assertEqual(docker.call_args_list[0].args[0][-1], image)
+
+    def test_intel_missing_durable_backup_does_not_fall_back_to_actions(self):
+        pin = {"tag": "v6.0.2", "wheel": {"name": "wheel"}, "companion": {"name": "companion"}}
+        with tempfile.TemporaryDirectory() as temporary, \
+                patch.object(webrtc, "stage", side_effect=webrtc.HTTPError("", 404, "", None, None)), \
+                patch.object(webrtc, "fetch_build") as fetch, \
+                self.assertRaisesRegex(ValueError, "No pinned durable Intel archive"):
+            webrtc.stage_intel(Path(temporary), pin)
+        fetch.assert_not_called()
 
 
 if __name__ == "__main__":

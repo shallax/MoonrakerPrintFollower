@@ -15,9 +15,6 @@
 name: CI
 
 on:
-  push:
-    branches:
-      - "**"
   pull_request:
   workflow_call:
     inputs:
@@ -31,6 +28,11 @@ on:
   schedule:
     - cron: "23 7 * * 3"
 
+# Only new PR events supersede earlier runs of this PR. A push, release,
+# manual dispatch, or rerun of an old PR attempt cannot cancel its checks.
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && github.run_attempt == 1 && format('ci-pr-{0}', github.event.pull_request.number) || format('ci-run-{0}-{1}', github.run_id, github.run_attempt) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.run_attempt == 1 }}
 
 # Every python process in these jobs runs unbuffered. A step whose
 # output lands only when the process exits is unreadable while it runs —
@@ -323,18 +325,9 @@ jobs:
           COVERAGE_CORE: sysmon
         run: |
           python -c "from PyQt6.QtCore import QCoreApplication; import aiohttp, aiortc"
-          xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 MPF_REQUIRE_OFFSCREEN_GL=1 python - <<'PY'
-          import os
-          from pathlib import Path
-          import subprocess
-          import sys
-
-          modules = [".".join(path.with_suffix("").parts)
-                     for path in sorted(Path("tests").rglob("test_*.py"))]
-          destination = str(Path(os.environ["RUNNER_TEMP"]) / "coverage")
-          subprocess.run([sys.executable, "tools/run_some.py", "--jobs", "2",
-                          "--coverage-dir", destination, *modules], check=True)
-          PY
+          xvfb-run -a env QT_QPA_PLATFORM=offscreen LIBGL_ALWAYS_SOFTWARE=1 MPF_REQUIRE_OFFSCREEN_GL=1 \
+            python tools/run_some.py --discover --jobs 2 --shards 1 \
+              --coverage-dir "$RUNNER_TEMP/coverage" --report-dir test-reports
           coverage combine "$RUNNER_TEMP/coverage"
           coverage report --include="mpf/*" --fail-under=95
           coverage json -o coverage.json
@@ -349,17 +342,22 @@ jobs:
           files: coverage.xml
           fail_ci_if_error: false
 
-      - name: Write Python 3.12 JUnit report
-        if: matrix.python-version == '3.12'
-        run: python tools/unittest_junit.py
+      - name: Preserve Python 3.12 test results and timings
+        if: ${{ !cancelled() && matrix.python-version == '3.12' && hashFiles('test-reports/tests.junit.xml') != '' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: python-312-test-reports
+          path: test-reports/
+          if-no-files-found: error
 
       - name: Upload Python 3.12 test results to Codecov
-        if: matrix.python-version == '3.12'
+        if: ${{ !cancelled() && matrix.python-version == '3.12' && hashFiles('test-reports/tests.junit.xml') != '' }}
         uses: codecov/codecov-action@v7
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
-          files: tests.junit.xml
+          files: test-reports/tests.junit.xml
           report_type: test_results
+          fail_ci_if_error: false
 
   ci-package:
     name: Build package
@@ -552,7 +550,6 @@ jobs:
           - firstinstall
     env:
       HARNESS_CONTAINER: mpf-cura-gate-${{ matrix.unit }}
-      UNITS: '{"group-connection": {"mode": "suite", "budget": 15, "cura": "5.14.0", "group": "connection"}, "group-console": {"mode": "suite", "budget": 15, "cura": "5.14.0", "group": "console"}, "group-files": {"mode": "suite", "budget": 15, "cura": "5.14.0", "group": "files"}, "group-motion": {"mode": "suite", "budget": 15, "cura": "5.14.0", "group": "motion"}, "group-preview": {"mode": "suite", "budget": 15, "cura": "5.14.0", "group": "preview"}, "group-printing": {"mode": "suite", "budget": 15, "cura": "5.14.0", "group": "printing"}, "group-probe": {"mode": "suite", "budget": 15, "cura": "5.14.0", "group": "probe"}, "group-settings": {"mode": "suite", "budget": 15, "cura": "5.14.0", "group": "settings"}, "group-status": {"mode": "suite", "budget": 15, "cura": "5.14.0", "group": "status"}, "group-configure": {"mode": "suite", "budget": 15, "cura": "5.14.0", "group": "configure"}, "group-stress": {"mode": "suite", "budget": 15, "cura": "5.14.0", "group": "stress"}, "group-temperatures": {"mode": "suite", "budget": 15, "cura": "5.14.0", "group": "temperatures"}, "group-visual": {"mode": "suite", "budget": 15, "cura": "5.14.0", "group": "visual"}, "group-webcams": {"mode": "suite", "budget": 15, "cura": "5.14.0", "group": "webcams"}, "smoke-primary": {"mode": "suite", "budget": 20, "cura": "5.14.0", "group": "smoke"}, "smoke-secondary": {"mode": "suite", "budget": 20, "cura": "5.13.0", "group": "smoke"}, "firstinstall": {"mode": "firstinstall", "budget": 10, "cura": "5.14.0"}}'
     steps:
       - name: Check out the source
         uses: actions/checkout@v7
@@ -569,6 +566,8 @@ jobs:
       - name: Set the gallery root
         shell: bash
         run: |
+          units="$(python -m tools.gate_units "${{ matrix.unit }}")"
+          echo "UNITS=$units" >> "$GITHUB_ENV"
           temp="${RUNNER_TEMP//\\//}"
           root="$temp/mpf/ui-artifacts"
           echo "GALLERY=$root/runs/${{ github.run_id }}/${{ matrix.unit }}" >> "$GITHUB_ENV"
@@ -711,21 +710,10 @@ jobs:
         if: runner.os == 'macOS'
         timeout-minutes: ${{ fromJSON(env.UNITS)[matrix.unit].budget }}
         shell: bash
-        run: |
-          set -euo pipefail
-          . "$MPF_WORK_DIR/harness_env.sh"
-          # The gallery is the runner's own output, so the guard sits after
-          # it: the upload below is `if: always()`, and a run that produced
-          # no gallery would otherwise ship a green job with an empty
-          # artefact. The runner's verdict still decides the exit code.
-          # -u: the step can be killed at its timeout, and block-buffered
-          # stdout dies with the process - the only macOS run so far left
-          # nothing on stdout but ffmpeg's retries, so what the runner was
-          # waiting for could not be read off the log.
-          rc=0
-          python3 -u tests/harness/runner.py ${{ fromJSON(env.UNITS)[matrix.unit].mode }} ${{ fromJSON(env.UNITS)[matrix.unit].group }} || rc=$?
-          test -s "$HARNESS_RUN_DIR/index.html" || { echo "EVIDENCE MISSING - no gallery at $HARNESS_RUN_DIR"; exit 1; }
-          exit "$rc"
+        env:
+          MODE: ${{ fromJSON(env.UNITS)[matrix.unit].mode }}
+          SCENARIO_GROUP: ${{ fromJSON(env.UNITS)[matrix.unit].group }}
+        run: bash tools/run_gate_macos.sh "$MODE" ${SCENARIO_GROUP:+"$SCENARIO_GROUP"}
 
       # The Windows legs re-downloaded the Cura installer on every one of
       # the seventeen, and re-probed the release for it: measured at

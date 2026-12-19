@@ -1,0 +1,19 @@
+{
+  "smoke-primary": {"mode": "suite", "budget": 20, "cura": "5.14.0", "group": "smoke"},
+  "group-connection": {"mode": "suite", "budget": 15, "cura": "5.14.0", "group": "connection"},
+  "group-status": {"mode": "suite", "budget": 15, "cura": "5.14.0", "group": "status"},
+  "group-temperatures": {"mode": "suite", "budget": 15, "cura": "5.14.0", "group": "temperatures"},
+  "group-console": {"mode": "suite", "budget": 15, "cura": "5.14.0", "group": "console"},
+  "group-webcams": {"mode": "suite", "budget": 15, "cura": "5.14.0", "group": "webcams"},
+  "group-files": {"mode": "suite", "budget": 15, "cura": "5.14.0", "group": "files"},
+  "group-motion": {"mode": "suite", "budget": 15, "cura": "5.14.0", "group": "motion"},
+  "group-printing": {"mode": "suite", "budget": 15, "cura": "5.14.0", "group": "printing"},
+  "group-settings": {"mode": "suite", "budget": 15, "cura": "5.14.0", "group": "settings"},
+  "group-visual": {"mode": "suite", "budget": 15, "cura": "5.14.0", "group": "visual"},
+  "group-preview": {"mode": "suite", "budget": 15, "cura": "5.14.0", "group": "preview"},
+  "group-probe": {"mode": "suite", "budget": 15, "cura": "5.14.0", "group": "probe"},
+  "group-configure": {"mode": "suite", "budget": 15, "cura": "5.14.0", "group": "configure"},
+  "group-stress": {"mode": "suite", "budget": 15, "cura": "5.14.0", "group": "stress"},
+  "smoke-secondary": {"mode": "suite", "budget": 20, "cura": "5.13.0", "group": "smoke"},
+  "firstinstall": {"mode": "firstinstall", "budget": 10, "cura": "5.14.0"}
+}

@@ -17,6 +17,8 @@ round-robin across more processes; use it only for order-independent modules.
 The seek performance budget runs alone after the correctness worker pool.
 --coverage-dir writes one data file per instrumented worker; the wall-clock
 benchmark remains uninstrumented. Combine the files with coverage combine.
+--discover selects all test modules recursively. --report-dir writes JUnit
+and JSON module timings from the actual workers (one process per module).
 
 Shards are only used when a module has more tests than chunks: sharding a
 four-test file into four processes costs more in interpreter and engine
@@ -33,13 +35,17 @@ from __future__ import annotations
 
 import argparse
 import importlib
+import json
 import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+
+import unittest_junit
 
 SCRATCH = Path(os.environ.get("TMPDIR", "/tmp/mpf"))
 TIMED_MODULE = "tests.test_follower_seek_performance"
@@ -81,8 +87,8 @@ def shard(ids, count):
 
 
 def run_shard(job):
-    """One process for one chunk. Returns (label, rc, log path, ran)."""
-    label, ids, log_path, coverage_path = job
+    """One process for one chunk."""
+    label, ids, log_path, coverage_path, report_path = job
     environment = dict(os.environ)
     environment["PYTHONPATH"] = os.pathsep.join(
         filter(None, (str(Path.cwd() / "tests"), environment.get("PYTHONPATH", ""))))
@@ -92,7 +98,11 @@ def run_shard(job):
     if coverage_path is not None:
         environment["COVERAGE_FILE"] = str(coverage_path)
         argv += ["coverage", "run", "-m"]
-    argv += ["unittest", "-v", *ids]
+    if report_path is None:
+        argv += ["unittest", "-v", *ids]
+    else:
+        argv += ["tools.unittest_junit", label, str(report_path)]
+    started = time.monotonic()
     try:
         with open(log_path, "wb") as log:
             rc = subprocess.call(
@@ -103,6 +113,25 @@ def run_shard(job):
         with open(log_path, "a", encoding="utf-8") as log:
             log.write("\ncannot run shard: %s\n" % error)
         rc = 1
+    elapsed = time.monotonic() - started
+    if report_path is not None:
+        try:
+            report = json.loads(report_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as error:
+            report = {"ran": 0, "expected": 0, "cases": []}
+            message = f"worker exit {rc}: no readable test report ({error})"
+        else:
+            message = ""
+            if not report["expected"] or report["expected"] != report["ran"]:
+                message = f"discovery found {report['expected']}, the worker ran {report['ran']}"
+            elif rc and not any(case["kind"] in ("failure", "error") for case in report["cases"]):
+                message = f"worker exited with status {rc} after reporting tests"
+        if message:
+            report["cases"].append(unittest_junit.case(f"{label}.worker", "error", message))
+            rc = rc or 1
+        report.update(module=label, seconds=elapsed, exit_code=rc)
+        return label, rc, log_path, report["ran"], report
+
     ran = 0
     try:
         for line in Path(log_path).read_text(
@@ -111,13 +140,15 @@ def run_shard(job):
                 ran = int(line.split()[1])
     except OSError:
         pass
-    return label, rc, log_path, ran
+    return label, rc, log_path, ran, None
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("modules", nargs="+",
+    parser.add_argument("modules", nargs="*",
                         help="dotted test module paths")
+    parser.add_argument("--discover", action="store_true",
+                        help="run recursive test_*.py discovery under tests/")
     parser.add_argument("--jobs", type=int,
                         default=int(os.environ.get("JOBS", "8")),
                         help="processes to run at once (default 8)")
@@ -126,7 +157,18 @@ def main(argv=None):
                         help="chunks per module (default 1 — see below)")
     parser.add_argument("--coverage-dir", type=Path,
                         help="write isolated coverage data per worker here; combine after the run")
+    parser.add_argument("--report-dir", type=Path,
+                        help="write tests.junit.xml and test-module-timings.json here")
     args = parser.parse_args(argv)
+    if args.discover and args.modules:
+        parser.error("--discover cannot be combined with explicit modules")
+    if args.discover:
+        args.modules = [".".join(path.with_suffix("").parts)
+                        for path in sorted(Path("tests").rglob("test_*.py")) if path.is_file()]
+    if not args.modules:
+        parser.error("no test modules discovered or specified")
+    if args.report_dir is not None and args.shards != 1:
+        parser.error("--report-dir requires one process per module (--shards 1)")
 
     # The OS names this directory, so it cannot collide: the scratch
     # mount persists while a fresh container restarts PIDs from low
@@ -140,40 +182,59 @@ def main(argv=None):
     log_dir = Path(tempfile.mkdtemp(dir=SCRATCH, prefix="run_some."))
     if args.coverage_dir is not None:
         args.coverage_dir.mkdir(parents=True, exist_ok=True)
+    if args.report_dir is not None:
+        args.report_dir.mkdir(parents=True, exist_ok=True)
 
     jobs = []
     timed_jobs = []
     expected = {}
     for module in args.modules:
-        ids = discover(module)
+        # Reporting workers load and count their own suite. Imports from one
+        # Qt domain must never take effect in another worker or the parent.
+        ids = [module] if args.report_dir is not None else discover(module)
         if ids is None:
             print("%-40s %s" % (module.rsplit(".", 1)[-1], "IMPORT FAILED"))
             return 1
         if not ids:
             print("no tests discovered in %s" % module, file=sys.stderr)
             return 2
-        expected[module] = len(ids)
+        if args.report_dir is None:
+            expected[module] = len(ids)
         chunks = shard(ids, 1 if module == TIMED_MODULE else args.shards)
         for index, chunk in enumerate(chunks):
             label = module if len(chunks) == 1 else "%s#%d" % (module, index + 1)
             target = timed_jobs if module == TIMED_MODULE else jobs
             coverage_path = (args.coverage_dir / (".coverage.%s" % label)
                              if args.coverage_dir is not None and module != TIMED_MODULE else None)
-            target.append((label, chunk, log_dir / ("%s.log" % label.replace(".", "_")), coverage_path))
+            report_path = log_dir / f"{label}.json" if args.report_dir is not None else None
+            target.append((label, chunk, log_dir / ("%s.log" % label.replace(".", "_")),
+                           coverage_path, report_path))
 
     if not jobs and not timed_jobs:
         print("no tests discovered — refusing to report a green run",
               file=sys.stderr)
         return 2
 
+    started = time.monotonic()
     with ThreadPoolExecutor(max_workers=max(1, args.jobs)) as pool:
         results = list(pool.map(run_shard, jobs))
     results.extend(run_shard(job) for job in timed_jobs)
+    elapsed = time.monotonic() - started
+
+    if args.report_dir is not None:
+        reports = {label: report for label, _, _, _, report in results}
+        records = [reports[module] for module in args.modules]
+        cases = [case for record in records for case in record.pop("cases")]
+        unittest_junit.write_junit(args.report_dir / "tests.junit.xml", cases, elapsed)
+        timings = {"wall_seconds": elapsed, "modules": records}
+        (args.report_dir / "test-module-timings.json").write_text(
+            json.dumps(timings, indent=2) + "\n", encoding="utf-8")
+        print(f"recorded {sum(record['ran'] for record in records)} tests across {len(records)} modules")
 
     # Per-module verdict from its shards: the run count must add up to
     # what discovery found, or a shard silently ran nothing.
     verdicts = {}
-    for label, rc, log_path, ran in results:
+    for label, rc, log_path, ran, _ in results:
         module = label.split("#")[0]
         entry = verdicts.setdefault(module, {"rc": 0, "ran": 0, "logs": []})
         entry["rc"] = entry["rc"] or rc
@@ -185,10 +246,11 @@ def main(argv=None):
     for module in args.modules:
         name = module.rsplit(".", 1)[-1]
         entry = verdicts[module]
-        short = expected[module] - entry["ran"]
+        short = expected.get(module, entry["ran"]) - entry["ran"]
+        failed_module = entry["rc"] or short
         note = "" if not short else "  MISSING %d test(s)" % short
         print("%-46s %-6s %4d test(s)%s"
-              % (name, "OK" if entry["rc"] == 0 else "FAIL",
+              % (name, "FAIL" if failed_module else "OK",
                  entry["ran"], note))
         if entry["rc"] != 0:
             failed = 1

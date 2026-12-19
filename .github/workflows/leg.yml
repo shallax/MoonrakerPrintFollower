@@ -14,9 +14,8 @@
 # The release matrix runs 51 legs and takes about forty-five minutes, so
 # reading one of them - "is this the commit that broke it, or is it
 # flaky" - used to cost a whole matrix to answer. This runs one unit on
-# one platform, and it calls the SAME reusable workflow the release gate
-# calls, so a leg read here is a leg read there: there is no second copy
-# of the steps to drift.
+# one platform, with the same default scenario spec and native runner
+# as the required gate.
 #
 # It takes a Cura version of its own, which the release gate cannot: the
 # gate is pinned to the matrix's versions, and this exists precisely to
@@ -40,22 +39,18 @@ on:
         required: true
         default: "group-preview"
       cura:
-        description: "the Cura version to install and run"
+        description: "Override the gate unit's pinned Cura version"
         type: string
-        required: true
-        default: "5.14.0"
       mode:
-        description: "the runner mode: suite, firstinstall, migration..."
+        description: "Override the gate unit's runner mode"
         type: string
-        default: "suite"
       group:
-        description: "the scenario group, for a suite mode"
+        description: "Override the scenario group or run an exact scenario ID"
         type: string
-        default: "preview"
       budget:
-        description: "the unit's budget in minutes"
+        description: "Override the unit's budget in minutes (0 uses the gate budget)"
         type: number
-        default: 15
+        default: 0
       render_diagnosis:
         description: "Compare macOS internal frames and desktop capture instead of a gate leg"
         type: boolean
@@ -64,6 +59,11 @@ on:
         description: "Launch macOS Cura under LLDB to retain native crash frames"
         type: boolean
         default: false
+      macos_shards:
+        description: "Run the full macOS gate inventory as a non-required timing pilot"
+        type: choice
+        options: ["off", "baseline", "grouped"]
+        default: "off"
 
 permissions:
   contents: read
@@ -71,16 +71,21 @@ permissions:
 
 jobs:
   leg:
-    if: ${{ !inputs.render_diagnosis }}
+    if: ${{ !inputs.render_diagnosis && inputs.macos_shards == 'off' }}
     uses: ./.github/workflows/gate-leg.yml
     with:
       os: ${{ inputs.os }}
       unit: ${{ inputs.unit }}
       native_backtrace: ${{ inputs.native_backtrace }}
-      # A one-unit declaration in the gate's own shape, so the reusable
-      # workflow reads it exactly as it reads the release matrix's.
-      UNITS: >-
-        {"${{ inputs.unit }}": {"mode": "${{ inputs.mode }}", "budget": ${{ inputs.budget }}, "cura": "${{ inputs.cura }}", "group": "${{ inputs.group }}"}}
+      cura: ${{ inputs.cura }}
+      mode: ${{ inputs.mode }}
+      group: ${{ inputs.group }}
+      budget: ${{ inputs.budget }}
   renderer-diagnosis:
-    if: ${{ inputs.render_diagnosis }}
+    if: ${{ inputs.render_diagnosis && inputs.macos_shards == 'off' }}
     uses: ./.github/workflows/macos-render-diagnosis.yml
+  macos-pilot:
+    if: ${{ inputs.macos_shards != 'off' }}
+    uses: ./.github/workflows/macos-gate-pilot.yml
+    with:
+      layout: ${{ inputs.macos_shards }}

@@ -23,6 +23,8 @@ SCRIPT = ROOT / "tools" / "release_verdict.py"
 CI = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
 RELEASE = (ROOT / ".github" / "workflows" / "release.yml").read_text(
     encoding="utf-8")
+QUALIFY = (ROOT / ".github" / "workflows" / "release-qualify.yml").read_text(
+    encoding="utf-8")
 
 
 def job_block(workflow: str, name: str) -> str:
@@ -70,14 +72,21 @@ class ReleaseVerdictTests(unittest.TestCase):
         self.assertIn("needs: [ci-package, artifact-scan, gate, cad-runtime-smoke]", verdict)
         self.assertIn("!cancelled() && inputs.tag_release", verdict)
         self.assertIn("run: python tools/release_verdict.py", verdict)
-        self.assertIn("needs: ci", job_block(RELEASE, "publish"))
+        self.assertIn("needs: ci", job_block(QUALIFY, "stage"))
+        self.assertIn("needs.qualify-tag.result == 'success'", job_block(RELEASE, "select"))
 
-    def test_tag_workflow_stages_and_requires_the_redistribution_companion(self):
+    def test_qualification_has_no_publication_and_promotion_does_not_build(self):
+        stage = job_block(QUALIFY, "stage")
         publish = job_block(RELEASE, "publish")
-        self.assertIn('python tools/stage_runtime_companion.py "$RUNNER_TEMP/runtime-assets" "$GITHUB_REF_NAME"', publish)
-        self.assertIn('python tools/verify_runtime_release.py "$GITHUB_REF_NAME" --require-companion', publish)
-        self.assertLess(publish.index("Stage verified runtime source and notices"),
-                        publish.index("Create or update draft GitHub release"))
+        self.assertIn('python tools/stage_runtime_companion.py "$RUNNER_TEMP/release-candidate" "$RELEASE_TAG"', stage)
+        self.assertIn("tools/release_candidate.py seal", stage)
+        self.assertNotIn("contents: write", QUALIFY)
+        self.assertNotIn("packages: write", QUALIFY)
+        self.assertIn("needs: select", publish)
+        self.assertIn("artifact-ids: ${{ needs.select.outputs.artifact }}", publish)
+        self.assertIn("tools/release_candidate.py promote", publish)
+        self.assertNotIn("stage_runtime_", publish)
+        self.assertNotIn("make package", publish)
 
 
 if __name__ == "__main__":
