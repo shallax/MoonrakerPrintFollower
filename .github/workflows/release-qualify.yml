@@ -1,0 +1,103 @@
+# SPDX-License-Identifier: GPL-3.0-only
+name: Qualify release
+
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: Full current main commit SHA to qualify
+        required: true
+        type: string
+      tag:
+        description: Intended version tag (vX.Y.Z), need not exist
+        required: true
+        type: string
+  workflow_call:
+    inputs:
+      tag:
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  RELEASE_COMMIT: ${{ inputs.commit }}
+  RELEASE_TAG: ${{ inputs.tag }}
+
+jobs:
+  prepare:
+    name: Validate the release source
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      - run: python tools/release_candidate.py check-source
+
+  ci:
+    name: Release checks and Cura gate
+    needs: prepare
+    permissions:
+      contents: read
+      packages: read
+      # Required by the reusable CI's CodeQL job, which is skipped in release mode.
+      security-events: write
+    uses: ./.github/workflows/ci.yml
+    with:
+      tag_release: true
+      release_gate: true
+
+  stage:
+    name: Stage and seal the complete release candidate
+    needs: ci
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: package-artifacts
+          path: dist/
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+
+      - name: Stage pinned optional runtime assets
+        run: |
+          if [[ "$RELEASE_TAG" == "v5.4.0" ]]; then
+            python tools/stage_runtime_mirror.py "$RUNNER_TEMP/release-candidate"
+          else
+            python tools/stage_runtime_mirror.py "$RUNNER_TEMP/release-candidate" --source-release v5.4.0
+          fi
+
+      - name: Stage verified runtime source and notices
+        run: python tools/stage_runtime_companion.py "$RUNNER_TEMP/release-candidate" "$RELEASE_TAG"
+
+      - name: Authenticate read access to the Intel build archive
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - name: Stage verified Intel WebRTC wheel, source and notices
+        run: python tools/stage_webrtc_intel_release.py "$RUNNER_TEMP/release-candidate"
+
+      - name: Seal and verify the full candidate inventory
+        run: python tools/release_candidate.py seal "$RUNNER_TEMP/release-candidate"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-candidate-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/release-candidate/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
