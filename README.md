@@ -21,6 +21,10 @@ Moonraker go2rtc and MediaMTX webcams. When the optional packages are missing,
 URL and check the supported platforms in the [camera setup notes](#webrtc-camera-setup).
 Creality was tested with a simulated peer; physical printer verification is
 still needed. MJPEG and snapshot cameras continue to work without this setup.
+The **Live** badge shows which of the three camera types is being displayed.
+WebRTC supports large H.264 keyframes from high-bitrate webcams. On machines
+with multiple network interfaces, Cura tries the operating system's route
+first when equally ranked WebRTC routes are available, without removing fallbacks.
 
 Remove the Toolhead Endstops readout and its background queries. Klipper can
 now reach its idle timeout without the Monitor resetting it. This also stops
@@ -38,11 +42,13 @@ requires an internet connection and Cura running Python 3.10–3.12 on
 macOS 13+, Windows x64, or glibc 2.28+ Linux x64/ARM64.
 
 For a Creality camera, configure its local HTTP signaling URL as the Moonraker webcam's
-stream URL, for example `http://PRINTER:8000/call/webrtc_local`. The printer
-and Cura must be able to exchange WebRTC media on the local network. The
-FPS control limits display cadence for WebRTC; it does not change the
-camera's transmitted frame rate. A configured snapshot URL can still be
-used at 5 FPS and below.
+stream URL, for example `http://PRINTER:8000/call/webrtc_local`. An HTTPS
+reverse proxy can carry WebRTC signaling, and Cura sends the Moonraker API
+key for camera requests on the printer's configured origin. Cura and the
+camera server still need a working WebRTC media path; proxying HTTPS doesn't
+relay the video. The FPS control limits display cadence for WebRTC; it does
+not change the camera's transmitted frame rate. A configured snapshot URL
+can still be used at 5 FPS and below.
 
 ## What changed in 6.0.1
 

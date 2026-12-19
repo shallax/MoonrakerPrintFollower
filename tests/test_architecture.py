@@ -3,7 +3,7 @@
 # Licensed under GNU GPLv3 (version 3 only); see LICENSE.
 #
 # Selected release and Git history (newest first; original provenance retained):
-# 2026-12-18 — 6.0.2: Include WebRTC owners in architecture dependency checks.
+# 2026-12-18 — 6.0.2: Include WebRTC owners and their shared TLS trust policy in the dependency checks.
 # 2026-10-20 — 6.0.0: Enforce component ownership, portable interfaces and resolved dependency contracts.
 # 2026-10-18 — 6.0.0: Verify shared geometry and modular component ownership after extraction.
 # 2026-10-18 Complete print recovery controls, temperature adjustment and release documentation
@@ -381,8 +381,9 @@ class SourceContractTests(unittest.TestCase):
             'TravelStates': set(),
             'UiStateStore': set(),
             'UploadController': {'MultipartUpload', 'MoonrakerProtocol', 'PrinterConfig'},
-            'WebRtcRuntime': set(),
-            'WebRtcStream': set(),
+            'WebRtcRuntime': {'WebRtcTls'},
+            'WebRtcStream': {'WebRtcTls'},
+            'WebRtcTls': set(),
             'WhatsNew': set(),
             'WhatsNewOverlay': {'PluginPaths', 'WhatsNew'},
         }

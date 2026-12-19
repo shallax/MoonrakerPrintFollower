@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 #
 # Selected release and Git history (newest first):
+# 2026-12-18 — 6.0.2: Share verified CA trust between wheel downloads and secure signaling.
 # 2026-12-18 — 6.0.2: Install the optional pinned WebRTC packages after consent.
 """Optional, user-initiated installation of pinned WebRTC wheels for Cura."""
 import hashlib
@@ -12,7 +13,6 @@ import os
 from pathlib import Path, PurePosixPath
 import platform
 import shutil
-import ssl
 import sys
 import tempfile
 import threading
@@ -21,6 +21,8 @@ from urllib.request import urlopen
 import zipfile
 
 from PyQt6.QtCore import QObject, Qt, pyqtSignal
+
+from .WebRtcTls import verified_tls_context
 
 _MANIFEST = Path(__file__).with_name("webrtc-wheels.json")
 
@@ -81,17 +83,6 @@ def _unpack_wheel(archive, destination):
             output.parent.mkdir(parents=True, exist_ok=True)
             with wheel.open(member) as source, output.open("wb") as target:
                 shutil.copyfileobj(source, target)
-
-
-def verified_tls_context():
-    """Keep default trust and add the CA bundle shipped with frozen Cura."""
-    context = ssl.create_default_context()
-    try:
-        import certifi
-    except ImportError:
-        return context
-    context.load_verify_locations(cafile=certifi.where())
-    return context
 
 
 def install_wheels(root, target, cancel, progress):

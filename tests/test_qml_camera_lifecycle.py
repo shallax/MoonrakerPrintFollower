@@ -3,6 +3,7 @@
 # Licensed under GNU GPLv3 (version 3 only); see LICENSE.
 #
 # Selected release and Git history (newest first; original provenance retained):
+# 2026-12-18 — 6.0.2: Verify the Live badge follows the active camera transport.
 # 2026-12-18 — 6.0.2: Check WebRTC setup and negotiation stay clear of the MJPEG watchdog.
 # 2026-10-18 — 6.0.0: Exercise decoded camera freshness, recovery state and URL handling.
 # 2026-10-04 Harden local detection and add per-print mute and monitored regions
