@@ -33,5 +33,5 @@ review/
 .determinism-check/
 .claude/*
 !.claude/skills/
-# The JUnit report the CI leg writes and uploads; an artifact, never shipped.
-tests.junit.xml
+# Test reports written by CI; artifacts, never shipped.
+/test-reports/
