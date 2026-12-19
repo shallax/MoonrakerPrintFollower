@@ -381,9 +381,10 @@ class SourceContractTests(unittest.TestCase):
             'TravelStates': set(),
             'UiStateStore': set(),
             'UploadController': {'MultipartUpload', 'MoonrakerProtocol', 'PrinterConfig'},
-            'WebRtcRuntime': {'WebRtcTls'},
+            'WebRtcRuntime': {'WebRtcTls', 'WebRtcWheels'},
             'WebRtcStream': {'WebRtcTls'},
             'WebRtcTls': set(),
+            'WebRtcWheels': {'RuntimeMirror'},
             'WhatsNew': set(),
             'WhatsNewOverlay': {'PluginPaths', 'WhatsNew'},
         }
