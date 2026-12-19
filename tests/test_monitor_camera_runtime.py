@@ -3,6 +3,7 @@
 # Licensed under GNU GPLv3 (version 3 only); see LICENSE.
 #
 # Selected Git history (newest first; oldest and latest two content changes):
+# 2026-12-18 — 6.0.2: Keep webcam retention coverage independent of endstops.
 # 2026-09-30 Give the webcam stream's recovery its own owner
 # 2026-09-28 Use snapshots through 5 FPS and scale camera touchpad gestures
 # 2026-09-27 Reduce layer-load overhead and split isolated test domains
@@ -56,9 +57,7 @@ class MonitorQtTests(harness.MonitorQtTests):
                 self.assertEqual(model._camera.url, "http://printer-a/stream")
 
     def test_webcam_list_survives_a_failed_poll(self):
-        # Panel ARCH-P3-1: endstops retain last-known states on error;
-        # webcams used to blank on ANY failed poll ("no camera" during a
-        # printer reboot). Now they follow the same retention principle.
+        # Webcams must retain the last-known list during a transient failure.
         model = self.monitor()
         self.qt.events(1)
         webcams = [r for r in self.transport.requests if r.channel == "webcams"]

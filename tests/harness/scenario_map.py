@@ -3,6 +3,8 @@
 # Licensed under GNU GPLv3 (version 3 only); see LICENSE.
 #
 # Selected release and Git history (newest first; original provenance retained):
+# 2026-12-18 — 6.0.2: Exclude consented WebRTC setup from network-free simulator scenarios.
+# 2026-12-18 — 6.0.2: Remove the endstop display scenario mapping.
 # 2026-10-20 — 6.0.0: Document internal lifecycle probes with independent QML qualification evidence.
 # 2026-10-18 — 6.0.0: Map discovered-heater cooldown availability to the controls scenario.
 # 2026-10-18 Complete print recovery controls, temperature adjustment and release documentation
@@ -350,7 +352,6 @@ PREFIX_RULES = [
     ("key", "extrude", "g4"),
     ("key", "monitor", "b2"),
     ("key", "filament", "b9"),
-    ("key", "endstop", "c5"),
     ("key", "mcu", "c4"),
     ("key", "macro", "g5"),
     ("key", "powerDevices", "g9"),
@@ -1147,6 +1148,7 @@ EXCLUSIONS = {
 # Consented downloads and analysed live frames are unavailable to the
 # simulator; the unit and real-QML suites exercise these new surfaces.
 for _name in (
+    "MoonrakerMonitorModel.startWebRtcSetup", "webRtcStatusOverlay",
     "LocalDetectionService.cancel", "LocalDetectionService.decline_offer",
     "LocalDetectionService.reset", "LocalDetectionService.setup",
     "LocalDetectionService.remove_assets",

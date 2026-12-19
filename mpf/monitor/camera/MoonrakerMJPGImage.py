@@ -4,6 +4,7 @@
 # Upstream portions retain the LGPLv3-or-later terms and notices below.
 #
 # Selected Git history (newest first; oldest and latest two content changes):
+# 2026-12-18 — 6.0.2: Present paced WebRTC frames through a bounded Qt handoff.
 # 2026-10-18 — 6.0.0: Avoid macOS OpenGL framebuffer painter crashes with raster camera frames.
 # 2026-10-04 Harden local detection and add per-print mute and monitored regions
 # 2026-10-03 Keep a stale signal visible, contain the camera seam, and give alerts reach
@@ -27,9 +28,11 @@ from __future__ import annotations
 from .FrameDecoder import FrameDecoder
 from .CameraStatistics import CameraStatistics
 from .MJPEGParser import MJPEGParser
+from .WebRtcStream import WebRtcStream
 
 import math
 import sys
+import threading
 import time
 from typing import Optional
 
@@ -97,6 +100,11 @@ class MoonrakerMJPGImage(QQuickPaintedItem):
     targetFpsChanged = pyqtSignal()
     snapshotModeChanged = pyqtSignal()
     detectionReceiverChanged = pyqtSignal()
+    cameraControllerChanged = pyqtSignal()
+    webRtcModeChanged = pyqtSignal()
+    webRtcErrorChanged = pyqtSignal()
+    _rtcFrame = pyqtSignal()
+    _rtcFailure = pyqtSignal(str, int)
 
     def __init__(self, *args, **kwargs) -> None:
         super().__init__(*args, **kwargs)
@@ -112,6 +120,7 @@ class MoonrakerMJPGImage(QQuickPaintedItem):
         self._reply_error_cb = None
         self._image = QImage()
         self._detection_receiver = None
+        self._camera_controller = None
         self._detection_faulted = False
         self._image_rect = None
 
@@ -123,6 +132,19 @@ class MoonrakerMJPGImage(QQuickPaintedItem):
         # snapshot mode, the interval between one-shot requests.
         self._target_fps = 0.0
         self._snapshot_mode = False
+        self._rtc_mode = ""
+        self._rtc_stream = None
+        self._rtc_generation = 0
+        self._rtc_lock = threading.Lock()
+        self._rtc_pending = None
+        self._rtc_wake_pending = False
+        self._rtc_error = ""
+        self._rtc_retry = QTimer(self)
+        self._rtc_retry.setSingleShot(True)
+        self._rtc_retry.setInterval(5000)
+        self._rtc_retry.timeout.connect(self._retry_rtc)
+        self._rtcFrame.connect(self._drain_rtc_frame, Qt.ConnectionType.QueuedConnection)
+        self._rtcFailure.connect(self._on_rtc_failure, Qt.ConnectionType.QueuedConnection)
         self._snapshot_timer = QTimer(self)
         self._snapshot_timer.setSingleShot(True)
         self._snapshot_timer.setTimerType(Qt.TimerType.PreciseTimer)
@@ -192,7 +214,11 @@ class MoonrakerMJPGImage(QQuickPaintedItem):
             # starts. The pane's applyCamera stops first, so its
             # normal path never reaches this branch.
             self._stop_request()
-            self._begin_request()
+            if self._rtc_mode and not self._snapshot_mode:
+                self._stop_rtc()
+                self._start_rtc()
+            else:
+                self._begin_request()
 
     def getSourceURL(self) -> QUrl:
         return self._source_url
@@ -248,6 +274,14 @@ class MoonrakerMJPGImage(QQuickPaintedItem):
     detectionReceiver = pyqtProperty(QObject, fget=getDetectionReceiver,
                                       fset=setDetectionReceiver, notify=detectionReceiverChanged)
 
+    def setCameraController(self, controller):
+        if controller is not self._camera_controller:
+            self._camera_controller = controller
+            self.cameraControllerChanged.emit()
+
+    cameraController = pyqtProperty(QObject, fget=lambda self: self._camera_controller,
+                                    fset=setCameraController, notify=cameraControllerChanged)
+
     def setTraceEnabled(self, enabled: bool) -> None:
         enabled = bool(enabled)
         if enabled == self._trace_enabled:
@@ -286,6 +320,113 @@ class MoonrakerMJPGImage(QQuickPaintedItem):
         if self._snapshot_timer.isActive():
             self._snapshot_timer.start(self.getRenderIntervalMs())
         self.targetFpsChanged.emit()
+
+    def setWebRtcMode(self, mode):
+        if mode != self._rtc_mode:
+            self._rtc_mode = mode
+            if self._rtc_error:
+                self._rtc_error = ""
+                self.webRtcErrorChanged.emit()
+            self.webRtcModeChanged.emit()
+
+    webRtcMode = pyqtProperty(str, fget=lambda self: self._rtc_mode, fset=setWebRtcMode,
+                              notify=webRtcModeChanged)
+    webRtcError = pyqtProperty(str, fget=lambda self: self._rtc_error, notify=webRtcErrorChanged)
+
+    def _queue_rtc_frame(self, image, generation):
+        # Keep at most one image and one queued wakeup while Qt is busy.
+        with self._rtc_lock:
+            if generation != self._rtc_generation:
+                return
+            self._rtc_pending = (image, generation)
+            if not self._rtc_wake_pending:
+                self._rtc_wake_pending = True
+                try:
+                    self._rtcFrame.emit()
+                except RuntimeError:
+                    self._rtc_wake_pending = False
+                    self._rtc_pending = None
+
+    def _drain_rtc_frame(self):
+        with self._rtc_lock:
+            pending = self._rtc_pending
+            self._rtc_pending = None
+            self._rtc_wake_pending = False
+        if pending is not None:
+            self._on_rtc_frame(*pending)
+
+    def _on_rtc_frame(self, image, generation):
+        if generation != self._rtc_generation or not self._started or image.isNull():
+            return
+        if self._rtc_error:
+            self._rtc_error = ""
+            self.webRtcErrorChanged.emit()
+        self._stats.frames_displayed += 1
+        self._stats.decodes_rendered += 1
+        self._image = image
+        self._deliver_detection_frame(image, time.monotonic())
+        rect = image.rect()
+        if self._image_rect is None or rect != self._image_rect:
+            self._image_rect = rect
+            self.imageSizeChanged.emit()
+        self.update()
+
+    def _on_rtc_failure(self, error, generation):
+        if generation != self._rtc_generation:
+            return
+        self.clearFrame()
+        if error in ("ModuleNotFoundError", "ImportError"):
+            controller = self._camera_controller
+            if controller is not None:
+                controller.webRtcRuntimeFailed()
+            can_setup = bool(getattr(controller, "webRtcSetupAvailable", False))
+            status = getattr(controller, "webRtcSetupStatus", "")
+            self._rtc_error = ("WebRTC is an optional camera component. Set it up to view this stream."
+                               if can_setup else status or "WebRTC packages could not be loaded. Restart Cura and try again.")
+        else:
+            self._rtc_error = "Could not connect to the WebRTC camera. Retrying…"
+        self.webRtcErrorChanged.emit()
+        Logger.log("w", "Moonraker WebRTC: %s", self._rtc_error)
+        if error not in ("ModuleNotFoundError", "ImportError") and self._started:
+            self._rtc_retry.start()
+
+    def _retry_rtc(self):
+        if self._started and self._rtc_mode:
+            self._stop_rtc()
+            self._start_rtc(clear_error=False)
+
+    def _stop_rtc(self):
+        self._rtc_retry.stop()
+        with self._rtc_lock:
+            self._rtc_generation += 1
+            self._rtc_pending = None
+        if self._rtc_stream is not None:
+            self._rtc_stream.stop()
+            self._rtc_stream = None
+
+    def _start_rtc(self, clear_error=True):
+        with self._rtc_lock:
+            self._rtc_generation += 1
+            generation = self._rtc_generation
+        if clear_error and self._rtc_error:
+            self._rtc_error = ""
+            self.webRtcErrorChanged.emit()
+        url = self._source_url.toString()
+        key = ""
+        if self._camera_controller is not None:
+            getter = getattr(self._camera_controller, "cameraSignalingKey", None)
+            if getter is not None:
+                key = getter(url)
+        def frame(image):
+            self._queue_rtc_frame(image, generation)
+        def failure(error):
+            try:
+                self._rtcFailure.emit(error, generation)
+            except RuntimeError:
+                pass
+        self._rtc_stream = WebRtcStream(url, self._rtc_mode, key, frame, failure,
+                                         lambda: 1 / self._target_fps if self._target_fps > 0 else RENDER_INTERVAL_MS / 1000)
+        self._rtc_stream.start()
 
     def setSnapshotMode(self, enabled: bool) -> None:
         enabled = bool(enabled)
@@ -426,13 +567,17 @@ class MoonrakerMJPGImage(QQuickPaintedItem):
         if not self._source_url:
             Logger.log("w", "Unable to start camera stream without target!")
             return
-        if self._started and (self._image_reply is not None or self._snapshot_mode):
+        if self._started and (self._image_reply is not None or self._snapshot_mode or self._rtc_stream is not None):
             # Already running the desired stream: start() is idempotent,
             # never a destructive restart of a healthy connection.
             return
         self._started = True
         if self._stats.stream_epoch == 0.0:
             self._stats.stream_epoch = time.monotonic()
+        if self._rtc_mode and not self._snapshot_mode:
+            self._start_rtc()
+            self._stats_timer.start()
+            return
         self._begin_request()
         if self._decoder is None:
             self._decoder = FrameDecoder(self)
@@ -448,6 +593,7 @@ class MoonrakerMJPGImage(QQuickPaintedItem):
 
     @pyqtSlot()
     def stop(self) -> None:
+        self._stop_rtc()
         self._snapshot_timer.stop()
         self._snapshot_timeout_timer.stop()
         self._stop_request()

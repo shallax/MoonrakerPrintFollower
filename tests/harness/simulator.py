@@ -3,6 +3,7 @@
 # Licensed under GNU GPLv3 (version 3 only); see LICENSE.
 #
 # Selected Git history (newest first; oldest and latest two content changes):
+# 2026-12-18 — 6.0.2: Remove simulated endstop polling responses.
 # 2026-10-07 Fix follower deadline layout and simulator motion state
 # 2026-09-28 Stabilize telemetry layouts and native harness observations
 # 2026-09-12 harness: Phase B open — the Moonraker simulator and its contract tests
@@ -610,8 +611,6 @@ class SimulatorWebSocket(tornado.websocket.WebSocketHandler):
         elif method == "server.webcams.list":
             stream = self._printer.webcam_bridged_base + "/webcam" if self._printer.webcam_bridged_base else "/webcam"
             self._respond(request_id, {"webcams": [{"name": "sim-cam", "location": "printer", "stream_url": stream}]})
-        elif method == "printer.query_endstops.status":
-            self._respond(request_id, {"x": "open", "y": "open", "z": "open"})
         elif method == "machine.device_power.devices":
             self._respond(request_id, {"devices": list(self._printer.power_devices)})
         elif method == "server.database.get_item":

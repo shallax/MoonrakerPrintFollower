@@ -3,6 +3,7 @@
 # Licensed under GNU GPLv3 (version 3 only); see LICENSE.
 #
 # Selected Git history (newest first; oldest and latest two content changes):
+# 2026-12-18 — 6.0.2: Remove endstop checks from Monitor readiness probes.
 # 2026-10-19 — 6.0.0: Require real legacy Preview mesh geometry in playback readiness.
 # 2026-10-18 — 6.0.0: Require the actual final Preview path in playback evidence.
 # 2026-10-06 Update UI probes for cached toolhead rendering and larger settings tree
@@ -198,7 +199,6 @@ LANE_CENSUS_PROBE = (
     "            data = printer._data\n"
     "            s = data.snapshot\n"
     "            result[\"power\"] = [d.get(\"device\") for d in s.power]\n"
-    "            result[\"endstops\"] = {str(k): str(v) for k, v in (s.endstops or {}).items()}\n"
     "            result[\"server\"] = str(s.server.get(\"klippy_state\") or \"\")\n"
     "            result[\"printer\"] = str(s.printer.get(\"state\") or \"\")\n"
     "            result[\"webcams\"] = [c.get(\"name\") for c in s.webcams]\n"
@@ -207,7 +207,6 @@ LANE_CENSUS_PROBE = (
     "            result[\"aux\"] = list(s.auxiliary.keys())[:6]\n"
     "            result[\"healthy\"] = bool(\n"
     "                [d.get(\"device\") for d in s.power] == [\"DFU\", \"Printer\"]\n"
-    "                and (s.endstops or {}).get(\"x\")\n"
     "                and s.server.get(\"klippy_state\") == \"ready\"\n"
     "                and s.printer.get(\"state\")\n"
     "                and s.webcams\n"
@@ -281,9 +280,6 @@ CENSUS_PROBE = (
     "                or (s.core.get(\"heater_bed\") or {}).get(\"temperature\"))\n"
     "    checks[\"temperatures\"] = not hot or not any(\n"
     "        t == \"No hotend or bed temperature data yet\" for t in texts)\n"
-    "    checks[\"endstops\"] = not (s.endstops or {}) or any(\n"
-    "        any(t.lower().startswith(axis + \":\") for t in texts)\n"
-    "        for axis in (\"x\", \"y\", \"z\"))\n"
     "    toggles = sum(1 for i, t in enumerate(texts)\n"
     "                  if t in (\"Turn on\", \"Turn off\") and \"Button\" in classes[i])\n"
     "    checks[\"power\"] = toggles == len(s.power)\n"

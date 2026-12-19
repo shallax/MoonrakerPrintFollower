@@ -8,10 +8,47 @@ Moonraker Print Follower is a unified Cura integration for Klipper/Moonraker. It
 - **Author:** shallax
 - **Maintainer:** moonrakerprintfollower@maintain.contact
 - **Project:** https://github.com/shallax/MoonrakerPrintFollower
-- **Release:** 6.0.1
+- **Release:** 6.0.2
 - **Target:** Cura 5.7–5.14.0 / SDK 8.7–8.13
 - **Copyright:** 2026 Thomas Pedley <moonrakerprintfollower@maintain.contact>
 - **Licence:** [GNU GPLv3, version 3 only](LICENSE) (`GPL-3.0-only`)
+
+## What changed in 6.0.2
+
+The Monitor automatically recognises Creality WebRTC signaling URLs and
+Moonraker go2rtc and MediaMTX webcams. When the optional packages are missing,
+**Set up WebRTC** offers a one-time download inside Cura. Configure the camera
+URL and check the supported platforms in the [camera setup notes](#webrtc-camera-setup).
+Creality was tested with a simulated peer; physical printer verification is
+still needed. MJPEG and snapshot cameras continue to work without this setup.
+The **Live** badge shows which of the three camera types is being displayed.
+WebRTC supports large H.264 keyframes from high-bitrate webcams. On machines
+with multiple network interfaces, Cura tries the operating system's route
+first when equally ranked WebRTC routes are available, without removing fallbacks.
+
+Remove the Toolhead Endstops readout and its background queries. Klipper can
+now reach its idle timeout without the Monitor resetting it. This also stops
+continuous Stats logging caused by those queries.
+
+### WebRTC camera setup
+
+WebRTC camera support is optional. The Monitor automatically selects it for
+Creality's `/call/webrtc_local` endpoint and Moonraker webcams using the
+`webrtc-go2rtc` or `webrtc-mediamtx` service. Existing MJPEG cameras continue
+to work without additional packages. When a WebRTC camera is selected, choose
+**Set up WebRTC** in the Monitor and approve the download. The plugin installs
+the required packages in its own data folder and retries the stream. Setup
+requires an internet connection and Cura running Python 3.10–3.12 on
+macOS 13+, Windows x64, or glibc 2.28+ Linux x64/ARM64.
+
+For a Creality camera, configure its local HTTP signaling URL as the Moonraker webcam's
+stream URL, for example `http://PRINTER:8000/call/webrtc_local`. An HTTPS
+reverse proxy can carry WebRTC signaling, and Cura sends the Moonraker API
+key for camera requests on the printer's configured origin. Cura and the
+camera server still need a working WebRTC media path; proxying HTTPS doesn't
+relay the video. The FPS control limits display cadence for WebRTC; it does
+not change the camera's transmitted frame rate. A configured snapshot URL
+can still be used at 5 FPS and below.
 
 ## What changed in 6.0.1
 
@@ -731,9 +768,8 @@ stays scrollable and selectable in a greyed well, the camera dims with a
 status title (green/red, visible while collapsed) with each connect and
 disconnect noted in the console feed. The readouts adopt the MCUs-style
 two-column pattern across the Printer-controls sections, the status lines
-carry short forms with the full sentence in a tooltip, the Endstops block
-gets its own title, and a **Klipper restart** button joins the System
-section. Full details in `CHANGELOG.md`.
+carry short forms with the full sentence in a tooltip, and a **Klipper restart**
+button joins the System section. Full details in `CHANGELOG.md`.
 
 ## What changed in 3.5.0
 
@@ -748,8 +784,7 @@ per-printer transcript (the last ~50 lines of commands and output survive
 across sessions, with restored lines greyed), and Klipper's actual output:
 Moonraker's command store is polled once a second while the console is on
 screen, so replies and errors stream in as they happen — `!!` errors in
-red. **Endstop readouts** show the live pin states
-(or "not homed yet"), and the **remaining-time estimate** now prefers the
+red. The **remaining-time estimate** now prefers the
 layer timings of the downloaded G-code scaled by the observed speed, with
 the ETA readout showing which estimate is active (colour and tooltip) and
 a button to download and index the print. Full details in `CHANGELOG.md`.

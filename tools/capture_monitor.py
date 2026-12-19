@@ -3,6 +3,7 @@
 # Licensed under GNU GPLv3 (version 3 only); see LICENSE.
 #
 # Selected release and Git history (newest first; original provenance retained):
+# 2026-12-18 — 6.0.2: Remove endstop data from seeded Monitor captures.
 # 2026-10-20 — 6.0.0: Use the raster painter owner for seeded monitor capture geometry.
 # 2026-10-18 — 6.0.0: Model decoded frame progress in deterministic healthy-camera captures.
 # 2026-10-04 Polish monitor mini beds and refresh release screenshots
@@ -192,7 +193,6 @@ def main():
         model._data._update(webcams=(
             {"uid": "cam-1", "name": "Front", "stream_url": "/webcam?action=stream",
              "enabled": True, "source": "mjpg"},))
-        model._data._update(endstops={"x": "TRIGGERED", "y": "open", "z": "open"})
 
         # Synthetic temperature history: ~10 minutes at the 1 s cadence,
         # a warm-up curve for the hotend, a steady bed, and a chamber

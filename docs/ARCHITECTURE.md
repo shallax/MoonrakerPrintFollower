@@ -247,6 +247,9 @@ correct package ownership.
 | `MonitorCamera.py` | Camera selection, transforms, per-printer selection and FPS persistence; chooses the bridged MJPEG stream or snapshot URL at 5 FPS and below when supported | Private configuration store |
 | `CameraControlBar.qml` | Webcam zoom/FPS faces and their shared dock/park rhythm; zoom width is fixed by a measured `800%`, while the FPS face fits its longer rate readout | Camera decoding or persistent configuration |
 | `CameraBridge.py` | The key-carrying camera republisher: an ephemeral loopback listener for configured stream and snapshot requests with the X-Api-Key header, same-origin redirects only, per-connection upstreams | MoonrakerMonitorModel |
+| `WebRtcRuntime.py` | Optional pinned WebRTC package installation, consent and activation | Camera signaling or presentation |
+| `WebRtcStream.py` | WebRTC signaling, peer lifetime, frame pacing and conversion | Qt item state or setup policy |
+| `WebRtcTls.py` | Verified TLS trust shared by setup and signaling | Downloads, peer lifetime or presentation |
 | `MoonrakerMJPGImage.py` | Latest-frame MJPEG presentation and bounded snapshot polling; one decode worker uses QImageReader.read, releasing Python's execution lock during native decoding; UI-owned receive, installation and painting | QML camera item |
 | `DetectionAssets.py` | Pinned model and CPU runtime matrix, with host preflight | Network transfers or Qt presentation |
 | `AssetInstaller.py` | Consented, integrity-checked asset downloads (HTTPS at every redirect, fixed size and SHA-256 regardless of CDN host) and guarded runtime extraction | User-interface state |
@@ -437,10 +440,11 @@ unsaved credentials; a probe must not reconfigure the live binding.
 | Monitor auxiliary, idle | 2500 ms |
 | Power | 5000 ms |
 | System | 10000 ms |
-| Endstops (one-shot query_endstops) | 10000 ms |
 | Discovery/static configuration | 30000 ms or explicit refresh |
 
 `MonitorData` alone applies Monitor timer policy.
+The Monitor does not query endstops. Klipper's endstop query can reset
+`idle_timeout` by synchronizing toolhead print time.
 
 `PollPolicy` is the delivery policy in both modes: in HTTP mode a tick issues
 the category's request; in websocket mode a tick drains that class's
@@ -1040,6 +1044,30 @@ owns the native decode thread; `CameraStatistics` owns lifetime/interval
 measurements. The `MoonrakerMJPGImage` Qt item retains requests, the single
 decode deadline, stale-result rejection and image installation/painting. The
 parser never reconnects and the decode worker never mutates a QML object.
+
+`MonitorCamera` selects WebRTC from the webcam service or Creality signaling
+path. A configured snapshot remains available at low frame rates. The optional
+`WebRtcRuntime` owns consent, pinned wheel installation and activation in the
+plugin data folder. `WebRtcStream` owns signaling and its peer on a private
+asyncio thread and retires WHEP sessions. It drains decoded frames independently
+of display pacing; a worker converts only the latest pending frame to RGB so
+slow display preparation cannot hold up RTP intake or queue stale pictures.
+Each camera receiver has a bounded RTP reassembly buffer sized for fragmented
+H.264 keyframes from high-bitrate webcams. It is local to the peer, not a
+change to aiortc defaults or the queue of decoded frames. Before negotiation
+starts receiving media, it also requests a larger UDP receive buffer on its
+own ICE sockets, within the OS limit, to absorb bursts of keyframe packets.
+When equal-priority ICE sockets can reach the same camera, the receiver tries
+the interface chosen by the OS route first, without dropping other candidates.
+This only orders connectivity checks; ICE still selects a working pair. The
+route check uses numeric UDP media endpoints in the answer, not the HTTP proxy.
+Signaling never follows redirects. go2rtc has one deadline for the offer and
+answer exchange and holds only a bounded set of pre-answer ICE candidates.
+`WebRtcTls` keeps the default trust store and adds Cura's bundled CA certificates
+for downloads and secure signaling; frozen Cura may have no default OpenSSL CA file.
+The Qt image item holds the latest pending WebRTC frame behind a single queued
+wakeup. Its camera controller supplies setup and signaling capabilities
+separately from the detection receiver.
 
 
 There is one Qt Monitor model, directly derived from Cura's `PrinterOutputModel`.
@@ -2557,6 +2585,7 @@ and destination immediately before dispatch, including containing directories.
 visible and streaming. A retained image alone does not imply a live camera.
 No progress invokes the existing recovery/retry policy and removes the Live badge;
 only another decoded frame clears recovery, not headers or incoming bytes.
+While live, the badge names the applied camera transport: WebRTC, MJPEG, or Snapshot.
 Bridge origins are constructed with QUrl host/port fields, preserving IPv6 literals.
 
 ### Cura 5.14.0 renderer qualification

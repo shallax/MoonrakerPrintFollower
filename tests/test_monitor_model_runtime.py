@@ -3,6 +3,9 @@
 # Licensed under GNU GPLv3 (version 3 only); see LICENSE.
 #
 # Selected release and Git history (newest first; original provenance retained):
+# 2026-12-18 — 6.0.2: Verify the transport-aware Live badge keeps its connection gate.
+# 2026-12-18 — 6.0.2: Allow the conditional WebRTC setup prompt in the visibility contract.
+# 2026-12-18 — 6.0.2: Assert the Monitor no longer exposes endstop readouts.
 # 2026-10-20 — 6.0.0: Inspect detection owners and preserve fixed-layout gates after QML extraction.
 # 2026-10-18 — 6.0.0: Verify toolhead cooldown arming without a wall-clock race.
 # 2026-10-18 — 6.0.0: Verify stable projections after heater discovery and freshness overlays.
@@ -2486,25 +2489,14 @@ class MonitorQtTests(harness.MonitorQtTests):
         self.assertFalse(lines[0]["saved"])  # OLD0: beyond the pin reach
         self.assertTrue(lines[2]["saved"])   # OLD2: pinned into the window
 
-    def test_endstop_and_eta_surfaces(self):
+    def test_eta_surfaces(self):
         # The Improve-ETA action is a small download glyph beside the
         # Remaining value, not a full-width button row.
         improve = harness.JOB_SECTION_QML[harness.JOB_SECTION_QML.index('Qt.resolvedUrl("../resources/svg/Download.svg")'):harness.JOB_SECTION_QML.index("onClicked: root.printerModel.improveEta()")]
         self.assertIn("Download.svg", improve)
         self.assertNotIn("Improve ETA — download", harness.MONITOR_QML)
-        for token in ("endstopItems", "endstopSummary",
-                      "modelData.name + \": \" + modelData.state", "modelData.triggered"):
-            self.assertIn(token, harness.TOOLHEAD_SECTION_QML)  # the readout lives in the Toolhead section
-        self.assertNotIn('title: "Endstops"', harness.MONITOR_QML)
-        self.assertNotIn('sectionId: "endstops"', harness.MONITOR_QML)
-        # The empty-set copy lives in the projection, not the QML —
-        # and it makes no causal claim (the live report: homed axes
-        # with no endstop pins, e.g. sensorless homing, read "not
-        # homed yet").
-        self.assertIn("No endstop states reported", harness.FORMATTING)
-        for token in ("endstopItems", "endstopSummary", "endstopsChanged",
-                      "printer/query_endstops/status", "refresh_endstops"):
-            self.assertIn(token, harness.MONITOR_MODEL + (harness.PLUGINS / "MonitorData.py").read_text(encoding="utf-8"))
+        self.assertNotIn("query_endstops", harness.DATA)
+        self.assertNotIn('text: "Endstops', harness.TOOLHEAD_SECTION_QML)
         for token in ("improveEta()", "monitorEtaBasis === \"blend\"", "monitorEtaBasis === \"index\""):
             self.assertIn(token, harness.JOB_SECTION_QML)
         for token in ("monitorEtaBasis", "def improveEta(", "layer_eta", "remaining_end",
@@ -3743,10 +3735,6 @@ Item {
             # The preview strip's own derived validity (computed in
             # updateStrip, not a model value).
             "visible: stripValid",
-            # The Endstops summary row yields to the chips once they
-            # exist (the live ruling — the chips ARE the
-            # readout); it sits below the jog pad.
-            "visible: root.printerModel == null || root.printerModel.endstopItems.length === 0",
             "visible: root.miniHasSeries",
             # The collapsed status readout's relevance gates (the bars
             # show only while they mean something), plus the fit
@@ -3924,6 +3912,9 @@ Item {
             "visible: section.currentIndex === 0",
             "visible: section.currentIndex === 1",
             "visible: section.currentIndex === 2",
+            # WebRTC setup is offered only for the selected camera when its runtime is missing.
+            "visible: cameraImage.webRtcError.length > 0 && cameraImage.visible",
+            "visible: root.printerModel != null && root.printerModel.webRtcSetupAvailable",
             "visible: root.model && root.model.needsDownload",
             "visible: root.model && root.model.needsMicrosoftRuntime",
             "visible: root.model && (root.model.busy || root.model.needsDownload)",
@@ -4032,7 +4023,8 @@ Item {
         self.assertIn("connectionDotColour", harness.STATUS_PANE_QML + harness.STATUS_COLLAPSED_READOUT_QML)
         self.assertIn('text: root.printerModel != null && root.printerModel.monitorConnected ? (root.printerModel.connectionDetail.length > 0 ? "Connected to Moonraker — " + root.printerModel.connectionDetail + "." : "Connected to Moonraker.") : "Disconnected from Moonraker."', harness.STATUS_PANE_QML)
         self.assertIn("id: statusCollapsedTitle", harness.STATUS_COLLAPSED_READOUT_QML)
-        self.assertIn('text: "Live"', harness.CAMERA_VIEWPORT_QML)
+        self.assertRegex(harness.CAMERA_VIEWPORT_QML,
+                         r'id: cameraLiveBadge\s+objectName: "cameraLiveBadge"\s+visible: root.cameraControlLive\b')
         self.assertIn('color: MoonrakerTheme.cameraVeil', harness.CAMERA_VIEWPORT_QML)
         self.assertIn('text: (root.printerModel != null && root.printerModel.cameraRecovering) ? "Camera recovering…" : "Camera offline"', harness.CAMERA_VIEWPORT_QML)
         model = self.monitor()
@@ -4082,39 +4074,6 @@ Item {
         self.deliver_state("standby")
         self.qt.events(2)
         self.assertGreater(len(self.transport.requests), before)
-
-    def test_endstop_query_uses_the_documented_get(self):
-        model = self.monitor()
-        # The poll is readiness-gated; seed a ready Klippy so the
-        # request fires (see test_endstop_poll_waits_for_klippy_ready).
-        model._data._update(server={"klippy_state": "ready"})
-        model._data.refresh_endstops()
-        self.qt.events(3)
-        requests = [request for request in self.transport.requests
-                    if request.path == "printer/query_endstops/status"]
-        # refresh_all fires one at activation too, so at least one —
-        # and every endstop poll must use the documented GET.
-        self.assertGreaterEqual(len(requests), 1)
-        self.assertTrue(all(request.method == "GET" for request in requests))
-
-    def test_endstop_poll_waits_for_klippy_ready(self):
-        # During a Klippy restart every endstop poll landed in the
-        # gcode store as "!! Internal Error on WebRequest" (the
-        # live report) — the poll must hold until server/info
-        # reports ready, and resume on the next readiness.
-        model = self.monitor()
-        model._data._update(server={"klippy_state": "startup"})
-        model._data.refresh_endstops()
-        self.qt.events(1)
-        requests = [request for request in self.transport.requests
-                    if request.path == "printer/query_endstops/status"]
-        self.assertEqual(len(requests), 0)
-        model._data._update(server={"klippy_state": "ready"})
-        model._data.refresh_endstops()
-        self.qt.events(1)
-        requests = [request for request in self.transport.requests
-                    if request.path == "printer/query_endstops/status"]
-        self.assertGreaterEqual(len(requests), 1)
 
     def test_setup_scripts_queue_behind_the_in_flight_command(self):
         model = self.monitor()

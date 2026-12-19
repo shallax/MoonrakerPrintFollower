@@ -3,6 +3,7 @@
 # Licensed under GNU GPLv3 (version 3 only); see LICENSE.
 #
 # Selected Git history (newest first; oldest and latest two content changes):
+# 2026-12-18 — 6.0.2: Remove obsolete endstop polling lifecycle coverage.
 # 2026-10-01 Revert "mpf's subpackages are capitalised"
 # 2026-09-30 mpf's subpackages are capitalised
 # 2026-09-27 Reduce layer-load overhead and split isolated test domains
@@ -167,17 +168,6 @@ class ComposedComponentTests(harness.ComposedComponentTests):
         self.assertEqual(len(posts), 1)
         self.assertIn("device=psu", posts[0].path)
         self.assertIn("action=on", posts[0].path)
-
-    def test_endstops_poll_skipped_while_printing(self):
-        # A live report: the 10 s endstops poll's
-        # query_endstops paused the toolhead 250-500 ms each time
-        # mid-print; quitting Cura stopped it. The states cannot
-        # change mid-print, so the poll must stand down while active.
-        model = self.monitor()
-        model._data._update(core={"print_stats": {"state": "printing"}})
-        before = len(self.transport.requests)
-        model._data.refresh_endstops()
-        self.assertEqual(len(self.transport.requests), before)
 
     def test_power_display_lists_every_device_the_printer_reports(self):
         # The ruling: the configured auto-power-on list narrows

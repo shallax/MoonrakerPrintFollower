@@ -3,6 +3,7 @@
 # Licensed under GNU GPLv3 (version 3 only); see LICENSE.
 #
 # Selected release and Git history (newest first; original provenance retained):
+# 2026-12-18 — 6.0.2: Include WebRTC owners and their shared TLS trust policy in the dependency checks.
 # 2026-10-20 — 6.0.0: Enforce component ownership, portable interfaces and resolved dependency contracts.
 # 2026-10-18 — 6.0.0: Verify shared geometry and modular component ownership after extraction.
 # 2026-10-18 Complete print recovery controls, temperature adjustment and release documentation
@@ -245,7 +246,7 @@ class SourceContractTests(unittest.TestCase):
             'RunoutPause': {'RunoutEvents'},
             'RecoverySources': {'FileManagerPolicy'},
             'FollowerColourScheme': {'PreviewColours'},
-            'FollowerRuntime': {'IndexProcess', 'ToolheadAssetStore', 'ToolheadModels', 'ToolheadPresenter', 'BedMeshPresenter', 'CacheNamespaces', 'CuraIntegration', 'FileDownload', 'GCodeIndexService', 'LocalDetectionService', 'MigrationNotice', 'MoonrakerClient', 'PauseController', 'PluginPersistence', 'PreviewFollower', 'PreviewMotion', 'PreviewPresentation', 'PreviewToolheadPresentation', 'PrintCoordinator', 'PrinterBinding', 'RemoteFileService', 'WhatsNew', 'WhatsNewOverlay'},
+            'FollowerRuntime': {'WebRtcRuntime', 'IndexProcess', 'ToolheadAssetStore', 'ToolheadModels', 'ToolheadPresenter', 'BedMeshPresenter', 'CacheNamespaces', 'CuraIntegration', 'FileDownload', 'GCodeIndexService', 'LocalDetectionService', 'MigrationNotice', 'MoonrakerClient', 'PauseController', 'PluginPersistence', 'PreviewFollower', 'PreviewMotion', 'PreviewPresentation', 'PreviewToolheadPresentation', 'PrintCoordinator', 'PrinterBinding', 'RemoteFileService', 'WhatsNew', 'WhatsNewOverlay'},
             'AssetInstaller': {'DetectionAssets', 'DetectionDownloadTransport', 'RuntimeMirror'},
             'DetectionAssets': {'RuntimeMirror'},
             'RuntimeMirror': set(),
@@ -294,7 +295,7 @@ class SourceContractTests(unittest.TestCase):
             'LoadStateTracker': set(),
             'MigrationNotice': set(),
             'MigrationPresentation': set(),
-            'MonitorCamera': {'CameraBridge', 'CameraTiming', 'MoonrakerProtocol'},
+            'MonitorCamera': {'WebRtcStream', 'CameraBridge', 'CameraTiming', 'MoonrakerProtocol'},
             'MonitorCommands': {'MonitorFormatting', 'MonitorPermissions'},
             'MonitorControls': {'PrinterObjects', 'HeaterTargets', 'MonitorFormatting', 'MonitorPermissions'},
             'MonitorData': {'PrinterObjects', 'ToolheadFanReadings', 'CameraTiming', 'ConsolePolicy', 'MonitorFormatting', 'MonitorPermissions', 'MoonrakerSession'},
@@ -306,7 +307,7 @@ class SourceContractTests(unittest.TestCase):
             'HeaterTargets': {'MonitorFormatting'},
             'MoonrakerClient': {'CameraTiming', 'MoonrakerProtocol', 'MoonrakerSession'},
             'MoonrakerFollowerMachineAction': {'ConfigValidation', 'CacheNamespaces', 'DetectionAssets', 'MigrationPresentation', 'MoonrakerProtocol', 'MoonrakerSession', 'MoonrakerTransport', 'PrinterConfig', 'RunoutEvents'},
-            'MoonrakerMJPGImage': {'FrameDecoder', 'CameraStatistics', 'MJPEGParser'},
+            'MoonrakerMJPGImage': {'WebRtcStream', 'FrameDecoder', 'CameraStatistics', 'MJPEGParser'},
             'FrameDecoder': set(),
             'CameraRecovery': {'CameraTiming', 'CameraSourceIdentity'},
             'CameraStatistics': set(),
@@ -380,6 +381,9 @@ class SourceContractTests(unittest.TestCase):
             'TravelStates': set(),
             'UiStateStore': set(),
             'UploadController': {'MultipartUpload', 'MoonrakerProtocol', 'PrinterConfig'},
+            'WebRtcRuntime': {'WebRtcTls'},
+            'WebRtcStream': {'WebRtcTls'},
+            'WebRtcTls': set(),
             'WhatsNew': set(),
             'WhatsNewOverlay': {'PluginPaths', 'WhatsNew'},
         }
