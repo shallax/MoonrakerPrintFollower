@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 #
 # Selected release and Git history (newest first):
+# 2026-12-19 — 6.0.2: Verify the exact Intel wheel and restrict wheel redirect origins.
 # 2026-12-18 — 6.0.2: Share verified CA trust between wheel downloads and secure signaling.
 # 2026-12-18 — 6.0.2: Install the optional pinned WebRTC packages after consent.
 """Optional, user-initiated installation of pinned WebRTC wheels for Cura."""
@@ -17,12 +18,13 @@ import sys
 import tempfile
 import threading
 from urllib.parse import urlsplit
-from urllib.request import urlopen
+from urllib.request import HTTPRedirectHandler, HTTPSHandler, build_opener
 import zipfile
 
 from PyQt6.QtCore import QObject, Qt, pyqtSignal
 
 from .WebRtcTls import verified_tls_context
+from .WebRtcWheels import INTEL_TARGETS, intel_asset, intel_release
 
 _MANIFEST = Path(__file__).with_name("webrtc-wheels.json")
 
@@ -57,6 +59,32 @@ def wheel_set(target):
     if not indices:
         raise ValueError("No WebRTC runtime is available for this Cura Python and platform.")
     return [manifest["wheels"][i] for i in indices]
+
+
+def _wheel_size(target, url, digest):
+    source = urlsplit(url)
+    if source.scheme == "https" and source.netloc == "files.pythonhosted.org":
+        return None
+    if target in INTEL_TARGETS:
+        wheel = intel_asset(intel_release(), "wheel")
+        if (url, digest) == (wheel["url"], wheel["sha256"]):
+            return wheel["size"]
+    raise ValueError("Unexpected WebRTC package source.")
+
+
+class _WheelRedirect(HTTPRedirectHandler):
+    def __init__(self, source):
+        self._host = "release-assets.githubusercontent.com" if source == "github.com" else source
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        target = urlsplit(newurl)
+        if target.scheme != "https" or target.netloc != self._host:
+            raise ValueError("Unexpected WebRTC package redirect.")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def _open_wheel(url, context):
+    return build_opener(HTTPSHandler(context=context), _WheelRedirect(urlsplit(url).netloc)).open(url, timeout=20)
 
 
 def _unpack_wheel(archive, destination):
@@ -97,14 +125,14 @@ def install_wheels(root, target, cancel, progress):
     try:
         context = verified_tls_context()
         for index, (url, digest) in enumerate(wheels):
-            if urlsplit(url).scheme != "https" or urlsplit(url).hostname != "files.pythonhosted.org":
-                raise ValueError("Unexpected WebRTC package source.")
+            pinned_size = _wheel_size(target, url, digest)
+            maximum_size = 256 * 1024 ** 2 if pinned_size is None else min(pinned_size, 256 * 1024 ** 2)
             if cancel.is_set():
                 raise InterruptedError("WebRTC setup cancelled.")
             archive = stage / ".download.whl"
             sha = hashlib.sha256()
             size = 0
-            with urlopen(url, context=context, timeout=20) as response, archive.open("wb") as output:
+            with _open_wheel(url, context) as response, archive.open("wb") as output:
                 while True:
                     if cancel.is_set():
                         raise InterruptedError("WebRTC setup cancelled.")
@@ -112,12 +140,14 @@ def install_wheels(root, target, cancel, progress):
                     if not block:
                         break
                     size += len(block)
-                    if size > 256 * 1024 ** 2:
+                    if size > maximum_size:
                         raise ValueError("WebRTC package exceeds its size limit.")
                     sha.update(block)
                     output.write(block)
             if sha.hexdigest() != digest:
                 raise ValueError("WebRTC package checksum did not match.")
+            if pinned_size is not None and size != pinned_size:
+                raise ValueError("WebRTC package size did not match.")
             _unpack_wheel(archive, stage)
             archive.unlink()
             progress(index + 1, len(wheels))

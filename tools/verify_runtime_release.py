@@ -3,6 +3,7 @@
 # Licensed under GNU GPLv3 (version 3 only); see LICENSE.
 #
 # Selected Git history (newest first; oldest and latest two content changes):
+# 2026-12-19 — Require both pinned Intel WebRTC release assets.
 # 2026-10-20 — Verify the source/notices companion's covered payloads, size and digest.
 # 2026-10-12 Mirror optional runtime assets on plugin releases
 
@@ -20,9 +21,11 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+from mpf.monitor.camera.WebRtcWheels import intel_release  # noqa: E402
 from mpf.resources.RuntimeMirror import release_asset_url  # noqa: E402
 from tools.stage_runtime_mirror import HTTPSOnly, inventory  # noqa: E402
 from tools.stage_runtime_companion import companion_asset  # noqa: E402
+from tools.stage_webrtc_intel_release import intel_assets  # noqa: E402
 from urllib.request import Request, build_opener  # noqa: E402
 
 
@@ -58,7 +61,7 @@ def main():
     parser.add_argument("--require-companion", action="store_true",
                         help="require the corresponding-source and notices archive")
     args = parser.parse_args()
-    pinned = inventory(offline=True)
+    pinned = inventory(offline=True) + intel_assets(intel_release())
     published = release_assets(args.tag)
     for asset in pinned:
         record = published.get(asset["name"])
