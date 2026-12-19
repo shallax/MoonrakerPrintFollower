@@ -250,6 +250,7 @@ correct package ownership.
 | `WebRtcRuntime.py` | Optional pinned WebRTC package installation, consent and activation | Camera signaling or presentation |
 | `WebRtcStream.py` | WebRTC signaling, peer lifetime, frame pacing and conversion | Qt item state or setup policy |
 | `WebRtcTls.py` | Verified TLS trust shared by setup and signaling | Downloads, peer lifetime or presentation |
+| `WebRtcWheels.py` | Exact downstream Intel macOS wheel and source-release pins shared by installation and release tools | Network access, Qt or architecture detection |
 | `MoonrakerMJPGImage.py` | Latest-frame MJPEG presentation and bounded snapshot polling; one decode worker uses QImageReader.read, releasing Python's execution lock during native decoding; UI-owned receive, installation and painting | QML camera item |
 | `DetectionAssets.py` | Pinned model and CPU runtime matrix, with host preflight | Network transfers or Qt presentation |
 | `AssetInstaller.py` | Consented, integrity-checked asset downloads (HTTPS at every redirect, fixed size and SHA-256 regardless of CDN host) and guarded runtime extraction | User-interface state |
@@ -1048,7 +1049,8 @@ parser never reconnects and the decode worker never mutates a QML object.
 `MonitorCamera` selects WebRTC from the webcam service or Creality signaling
 path. A configured snapshot remains available at low frame rates. The optional
 `WebRtcRuntime` owns consent, pinned wheel installation and activation in the
-plugin data folder. `WebRtcStream` owns signaling and its peer on a private
+plugin data folder. `WebRtcWheels` supplies the exact Intel macOS release pin;
+all other WebRTC wheels come from PyPI. `WebRtcStream` owns signaling and its peer on a private
 asyncio thread and retires WHEP sessions. It drains decoded frames independently
 of display pacing; a worker converts only the latest pending frame to RGB so
 slow display preparation cannot hold up RTP intake or queue stale pictures.

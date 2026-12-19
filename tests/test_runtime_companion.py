@@ -3,12 +3,14 @@
 # Licensed under GNU GPLv3 (version 3 only); see LICENSE.
 #
 # Selected release history (newest first):
+# 2026-12-19 — Require verified hosted provenance and exact Intel release assets.
 # 2026-10-20 — Cover companion staging, corrupt downloads and publication refusal.
 
 """A later release may reuse only the audited companion for identical payloads."""
 
 import hashlib
 import io
+import json
 from pathlib import Path
 import tempfile
 import unittest
@@ -16,6 +18,7 @@ from unittest.mock import patch
 
 from tools import stage_runtime_companion as companion
 from tools import stage_runtime_mirror as mirror
+from tools import stage_webrtc_intel_release as webrtc
 from tools import verify_runtime_release as release
 
 
@@ -85,12 +88,61 @@ class RuntimeCompanionTests(unittest.TestCase):
             with self.subTest(record=record), \
                     patch("sys.argv", ["verify", "v6.0.1", "--require-companion"]), \
                     patch.object(release, "inventory", return_value=[]), \
+                    patch.object(release, "intel_assets", return_value=[]), \
                     patch.object(release, "release_assets", return_value=published):
                 if record == good:
                     release.main()
                 else:
                     with self.assertRaisesRegex(ValueError, "redistribution companion"):
                         release.main()
+
+    def test_initial_intel_release_requires_both_exact_build_assets(self):
+        release_pin = {"tag": "v6.0.2"}
+        payloads = {"wheel": b"tested Intel wheel", "companion": b"audited source and notices"}
+        for kind, data in payloads.items():
+            release_pin[kind] = dict(name=kind, size=len(data), sha256=hashlib.sha256(data).hexdigest())
+
+        def artifact(_, build):
+            for kind, data in payloads.items():
+                (build / kind).write_bytes(data if kind == "wheel" or not corrupt else b"tampered")
+
+        for corrupt in (True, False):
+            with self.subTest(corrupt=corrupt), tempfile.TemporaryDirectory() as temporary, \
+                    patch.object(webrtc, "stage", side_effect=webrtc.HTTPError("", 404, "", None, None)), \
+                    patch.object(webrtc, "fetch_build", side_effect=artifact):
+                directory = Path(temporary)
+                if corrupt:
+                    with self.assertRaisesRegex(ValueError, "do not match"):
+                        webrtc.stage_intel(directory, release_pin)
+                    self.assertEqual(list(directory.iterdir()), [])
+                else:
+                    webrtc.stage_intel(directory, release_pin)
+                    self.assertEqual({path.name: path.read_bytes() for path in directory.iterdir()}, payloads)
+
+    def test_existing_intel_mirror_integrity_error_does_not_fall_back(self):
+        release_pin = {"tag": "v6.0.2", "wheel": {"name": "wheel"}, "companion": {"name": "companion"}}
+        with tempfile.TemporaryDirectory() as temporary, \
+                patch.object(webrtc, "stage", side_effect=ValueError("Source failed pinned integrity check")), \
+                patch.object(webrtc, "fetch_build") as fetch:
+            with self.assertRaisesRegex(ValueError, "pinned integrity"):
+                webrtc.stage_intel(Path(temporary), release_pin)
+            fetch.assert_not_called()
+
+    def test_intel_fallback_only_downloads_the_approved_successful_build(self):
+        release_pin = {"build_run": 123, "build_sha": "pinned"}
+        approved = dict(head_sha="pinned", path=webrtc.WORKFLOW,
+                        head_repository={"full_name": webrtc.REPOSITORY},
+                        event="push", conclusion="success")
+        for field, unapproved in (("head_sha", "other"), ("path", "other"), ("conclusion", "failure"),
+                                  ("head_repository", {"full_name": "other/repository"}),
+                                  ("event", "pull_request")):
+            with self.subTest(field=field), \
+                    patch.object(webrtc.subprocess, "check_output",
+                                 return_value=json.dumps({**approved, field: unapproved})), \
+                    patch.object(webrtc.subprocess, "run") as download, \
+                    self.assertRaisesRegex(ValueError, "not successful native Intel workflow output"):
+                webrtc.fetch_build(release_pin, Path("unused"))
+            download.assert_not_called()
 
 
 if __name__ == "__main__":

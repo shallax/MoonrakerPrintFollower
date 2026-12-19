@@ -1,0 +1,15 @@
+{
+  "tag": "v6.0.2",
+  "build_run": 50475993857,
+  "build_sha": "68b4e3a88d70d33ac954a33e2892bec2cd8d123f",
+  "wheel": {
+    "name": "cryptography-50.0.0-cp39-abi3-macosx_13_0_x86_64.whl",
+    "size": 4151042,
+    "sha256": "faf7fc2f2cd818ff78aa73e7466799f1182d997cf2cd015bfc6d97e67b32b525"
+  },
+  "companion": {
+    "name": "webrtc-intel-source-and-notices.tar.gz",
+    "size": 58457509,
+    "sha256": "5f627ba861f9544aa7451a84ec804f9960d664d9685425e86f5b9ccc44af15f0"
+  }
+}

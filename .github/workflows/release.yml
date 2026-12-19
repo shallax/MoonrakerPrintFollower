@@ -3,6 +3,7 @@
 # Licensed under GNU GPLv3 (version 3 only); see LICENSE.
 #
 # Selected release and Git history (newest first; original provenance retained):
+# 2026-12-19 — Stage and verify the Intel macOS WebRTC wheel and its source bundle.
 # 2026-11-09 — Fix release notes generation for 6.0.1.
 # 2026-10-20 — Automatically stage and require the pinned runtime source/notices companion.
 # 2026-10-18 — 6.0.0: Include the verified reusable Python wheel in future release assets.
@@ -18,6 +19,7 @@ on:
       - "v*"
 
 permissions:
+  actions: read
   contents: write
   packages: write
   pull-requests: read
@@ -123,6 +125,13 @@ jobs:
           python tools/stage_runtime_companion.py "$RUNNER_TEMP/runtime-assets" "$GITHUB_REF_NAME"
           python tools/stage_runtime_companion.py "$RUNNER_TEMP/runtime-assets" "$GITHUB_REF_NAME" --verify-only
 
+      - name: Stage verified Intel WebRTC wheel, source and notices
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python tools/stage_webrtc_intel_release.py "$RUNNER_TEMP/runtime-assets"
+          python tools/stage_webrtc_intel_release.py "$RUNNER_TEMP/runtime-assets" --verify-only
+
       - name: Extract release notes from changelog
         run: |
           python - <<'PY' > /tmp/release-notes.md
@@ -144,6 +153,9 @@ jobs:
                 f"{os.environ['GITHUB_REF_NAME']}/runtime-source-and-notices-"
                 f"{os.environ['GITHUB_REF_NAME']}.tar.gz). "
                 f"The unchanged archive retains its original {SOURCE_TAG} directory provenance.")
+          print("\nIntel macOS WebRTC [wheel sources, notices and build provenance]"
+                f"(https://github.com/shallax/MoonrakerPrintFollower/releases/download/"
+                f"{os.environ['GITHUB_REF_NAME']}/webrtc-intel-source-and-notices.tar.gz).")
           PY
 
       - name: Create or update draft GitHub release
