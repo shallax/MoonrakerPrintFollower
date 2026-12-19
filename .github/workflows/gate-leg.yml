@@ -11,17 +11,8 @@
 
 # One gate leg: a single unit on a single OS.
 #
-# A reusable workflow, because there are two callers and they must run
-# the SAME steps: the release matrix over every unit and platform, and a
-# dispatch over one of each. A second copy of these steps would drift
-# from the gate it exists to reproduce, which is the failure this file
-# is here to prevent. The steps are the gate job's own, moved verbatim;
-# only their references to the caller's matrix became inputs.
-#
-# UNITS travels as a parameter because it has to: a job that calls a
-# reusable workflow may carry only name/uses/with/secrets/needs/if and
-# permissions - no `env:` - so the caller cannot hold the declaration
-# and the leg sets its own env from what it is handed.
+# Diagnostic dispatch shares the unit spec and native run command with CI.
+# The required gate stays in CI so its existing check names are unchanged.
 name: Gate leg
 
 on:
@@ -35,10 +26,14 @@ on:
         description: "the unit's name, as the release matrix names it"
         type: string
         required: true
-      UNITS:
-        description: "the release matrix's unit declaration, as JSON"
+      cura:
         type: string
-        required: true
+      mode:
+        type: string
+      group:
+        type: string
+      budget:
+        type: number
       native_backtrace:
         description: "Run macOS Cura under LLDB for a native crash stack"
         type: boolean
@@ -66,7 +61,6 @@ jobs:
     timeout-minutes: 90
     env:
       HARNESS_CONTAINER: mpf-cura-gate-${{ inputs.unit }}
-      UNITS: ${{ inputs.UNITS }}
     steps:
       - name: Check out the source
         uses: actions/checkout@v7
@@ -82,10 +76,19 @@ jobs:
       # valid for Bash, PowerShell and upload-artifact.
       - name: Set the gallery root
         shell: bash
+        env:
+          UNIT: ${{ inputs.unit }}
+          GATE_CURA: ${{ inputs.cura }}
+          GATE_MODE: ${{ inputs.mode }}
+          GATE_GROUP: ${{ inputs.group }}
+          GATE_BUDGET: ${{ inputs.budget }}
         run: |
+          units="$(python -m tools.gate_units --diagnostic --cura "$GATE_CURA" \
+            --mode "$GATE_MODE" --group "$GATE_GROUP" --budget "$GATE_BUDGET" -- "$UNIT")"
+          echo "UNITS=$units" >> "$GITHUB_ENV"
           temp="${RUNNER_TEMP//\\//}"
           root="$temp/mpf/ui-artifacts"
-          echo "GALLERY=$root/runs/${{ github.run_id }}/${{ inputs.unit }}" >> "$GITHUB_ENV"
+          echo "GALLERY=$root/runs/${{ github.run_id }}/$UNIT" >> "$GITHUB_ENV"
           if [ "$RUNNER_OS" = "Linux" ]; then
             echo "MPF_WORK_DIR=$temp/mpf" >> "$GITHUB_ENV"
             echo "CURA_VERSIONS_DIR=$temp/mpf/cura_versions" >> "$GITHUB_ENV"
@@ -117,11 +120,11 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ${{ runner.temp }}/mpf/cura_versions
-          key: mpf-cura-${{ fromJSON(inputs.UNITS)[inputs.unit].cura }}
+          key: mpf-cura-${{ fromJSON(env.UNITS)[inputs.unit].cura }}
 
       - name: Fetch the pinned Cura
         if: runner.os == 'Linux'
-        run: python3 tools/fetch_cura.py "${{ fromJSON(inputs.UNITS)[inputs.unit].cura }}"
+        run: python3 tools/fetch_cura.py "${{ fromJSON(env.UNITS)[inputs.unit].cura }}"
 
       - name: Pull the harness image and start the container
         if: runner.os == 'Linux'
@@ -186,9 +189,9 @@ jobs:
         timeout-minutes: 30
         run: |
           mkdir -p "$MPF_WORK_DIR"
-          timeout "${{ fromJSON(inputs.UNITS)[inputs.unit].budget }}m" env \
-              CURA_VERSION="${{ fromJSON(inputs.UNITS)[inputs.unit].cura }}" \
-              MODE="${{ fromJSON(inputs.UNITS)[inputs.unit].mode }}" SCENARIO_GROUP="${{ fromJSON(inputs.UNITS)[inputs.unit].group }}" \
+          timeout "${{ fromJSON(env.UNITS)[inputs.unit].budget }}m" env \
+              CURA_VERSION="${{ fromJSON(env.UNITS)[inputs.unit].cura }}" \
+              MODE="${{ fromJSON(env.UNITS)[inputs.unit].mode }}" SCENARIO_GROUP="${{ fromJSON(env.UNITS)[inputs.unit].group }}" \
               RUN_DIR_NAME="$GALLERY" \
               ./tools/ui_test.sh
 
@@ -203,31 +206,20 @@ jobs:
         timeout-minutes: 30
         shell: bash
         env:
-          SCENARIO: ${{ fromJSON(inputs.UNITS)[inputs.unit].group || fromJSON(inputs.UNITS)[inputs.unit].mode }}
+          SCENARIO: ${{ fromJSON(env.UNITS)[inputs.unit].group || fromJSON(env.UNITS)[inputs.unit].mode }}
           HARNESS_NATIVE_BACKTRACE: ${{ inputs.native_backtrace && '1' || '0' }}
         run: |
           RUN_DIR_NAME="$GALLERY" \
-            bash tools/native_harness.sh macos "${{ fromJSON(inputs.UNITS)[inputs.unit].cura }}" "$SCENARIO"
+            bash tools/native_harness.sh macos "${{ fromJSON(env.UNITS)[inputs.unit].cura }}" "$SCENARIO"
 
       - name: Run the unit (macOS)
         if: runner.os == 'macOS'
-        timeout-minutes: ${{ fromJSON(inputs.UNITS)[inputs.unit].budget }}
+        timeout-minutes: ${{ fromJSON(env.UNITS)[inputs.unit].budget }}
         shell: bash
-        run: |
-          set -euo pipefail
-          . "$MPF_WORK_DIR/harness_env.sh"
-          # The gallery is the runner's own output, so the guard sits after
-          # it: the upload below is `if: always()`, and a run that produced
-          # no gallery would otherwise ship a green job with an empty
-          # artefact. The runner's verdict still decides the exit code.
-          # -u: the step can be killed at its timeout, and block-buffered
-          # stdout dies with the process - the only macOS run so far left
-          # nothing on stdout but ffmpeg's retries, so what the runner was
-          # waiting for could not be read off the log.
-          rc=0
-          python3 -u tests/harness/runner.py ${{ fromJSON(inputs.UNITS)[inputs.unit].mode }} ${{ fromJSON(inputs.UNITS)[inputs.unit].group }} || rc=$?
-          test -s "$HARNESS_RUN_DIR/index.html" || { echo "EVIDENCE MISSING - no gallery at $HARNESS_RUN_DIR"; exit 1; }
-          exit "$rc"
+        env:
+          MODE: ${{ fromJSON(env.UNITS)[inputs.unit].mode }}
+          SCENARIO_GROUP: ${{ fromJSON(env.UNITS)[inputs.unit].group }}
+        run: bash tools/run_gate_macos.sh "$MODE" ${SCENARIO_GROUP:+"$SCENARIO_GROUP"}
 
       # The Windows legs re-downloaded the Cura installer on every one of
       # the seventeen, and re-probed the release for it: measured at
@@ -242,14 +234,14 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ${{ runner.temp }}/cura-installers
-          key: mpf-win-installer-${{ fromJSON(inputs.UNITS)[inputs.unit].cura }}
+          key: mpf-win-installer-${{ fromJSON(env.UNITS)[inputs.unit].cura }}
 
       - name: Set up the native harness (Windows)
         if: runner.os == 'Windows'
         timeout-minutes: 30
         shell: powershell
         env:
-          SCENARIO: ${{ fromJSON(inputs.UNITS)[inputs.unit].group || fromJSON(inputs.UNITS)[inputs.unit].mode }}
+          SCENARIO: ${{ fromJSON(env.UNITS)[inputs.unit].group || fromJSON(env.UNITS)[inputs.unit].mode }}
         run: |
           # The step's shell sets $ErrorActionPreference = 'Stop', under which
           # a native command's stderr - the setup script's own warnings, for
@@ -259,13 +251,13 @@ jobs:
           $work = Join-Path $env:RUNNER_TEMP 'mpf-native'
           $env:RUN_DIR_NAME = $env:GALLERY
           & powershell -ExecutionPolicy Bypass -File tools\native_harness.ps1 `
-              -CuraVersion "${{ fromJSON(inputs.UNITS)[inputs.unit].cura }}" `
+              -CuraVersion "${{ fromJSON(env.UNITS)[inputs.unit].cura }}" `
               -Scenario "$env:SCENARIO" -WorkDir $work
           if ($LASTEXITCODE -ne 0) { throw "native_harness.ps1 failed with exit $LASTEXITCODE" }
 
       - name: Run the unit (Windows)
         if: runner.os == 'Windows'
-        timeout-minutes: ${{ fromJSON(inputs.UNITS)[inputs.unit].budget }}
+        timeout-minutes: ${{ fromJSON(env.UNITS)[inputs.unit].budget }}
         shell: powershell
         run: |
           # A 15-minute scenario writes plenty to stderr, and under the
@@ -282,7 +274,7 @@ jobs:
           # -u for the same reason as macOS: a step killed at its timeout
           # takes its block-buffered stdout with it.
           $rc = 0
-          & python -u tests\harness\runner.py "${{ fromJSON(inputs.UNITS)[inputs.unit].mode }}" "${{ fromJSON(inputs.UNITS)[inputs.unit].group }}"
+          & python -u tests\harness\runner.py "${{ fromJSON(env.UNITS)[inputs.unit].mode }}" "${{ fromJSON(env.UNITS)[inputs.unit].group }}"
           if ($LASTEXITCODE -ne 0) { $rc = $LASTEXITCODE }
           if (-not (Test-Path (Join-Path $env:HARNESS_RUN_DIR 'index.html'))) {
             Write-Error "EVIDENCE MISSING - no gallery at $env:HARNESS_RUN_DIR"; exit 1
@@ -306,7 +298,9 @@ jobs:
       - name: Summarise the unit
         if: always()
         shell: bash
-        run: python tools/gate_summary.py "$GALLERY" "${{ inputs.os }} ${{ inputs.unit }}" >> "$GITHUB_STEP_SUMMARY"
+        env:
+          UNIT_LABEL: ${{ inputs.os }} ${{ inputs.unit }}
+        run: python tools/gate_summary.py "$GALLERY" "$UNIT_LABEL" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload the unit's gallery
         if: always()

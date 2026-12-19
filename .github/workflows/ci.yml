@@ -550,7 +550,6 @@ jobs:
           - firstinstall
     env:
       HARNESS_CONTAINER: mpf-cura-gate-${{ matrix.unit }}
-      UNITS: '{"group-connection": {"mode": "suite", "budget": 15, "cura": "5.14.0", "group": "connection"}, "group-console": {"mode": "suite", "budget": 15, "cura": "5.14.0", "group": "console"}, "group-files": {"mode": "suite", "budget": 15, "cura": "5.14.0", "group": "files"}, "group-motion": {"mode": "suite", "budget": 15, "cura": "5.14.0", "group": "motion"}, "group-preview": {"mode": "suite", "budget": 15, "cura": "5.14.0", "group": "preview"}, "group-printing": {"mode": "suite", "budget": 15, "cura": "5.14.0", "group": "printing"}, "group-probe": {"mode": "suite", "budget": 15, "cura": "5.14.0", "group": "probe"}, "group-settings": {"mode": "suite", "budget": 15, "cura": "5.14.0", "group": "settings"}, "group-status": {"mode": "suite", "budget": 15, "cura": "5.14.0", "group": "status"}, "group-configure": {"mode": "suite", "budget": 15, "cura": "5.14.0", "group": "configure"}, "group-stress": {"mode": "suite", "budget": 15, "cura": "5.14.0", "group": "stress"}, "group-temperatures": {"mode": "suite", "budget": 15, "cura": "5.14.0", "group": "temperatures"}, "group-visual": {"mode": "suite", "budget": 15, "cura": "5.14.0", "group": "visual"}, "group-webcams": {"mode": "suite", "budget": 15, "cura": "5.14.0", "group": "webcams"}, "smoke-primary": {"mode": "suite", "budget": 20, "cura": "5.14.0", "group": "smoke"}, "smoke-secondary": {"mode": "suite", "budget": 20, "cura": "5.13.0", "group": "smoke"}, "firstinstall": {"mode": "firstinstall", "budget": 10, "cura": "5.14.0"}}'
     steps:
       - name: Check out the source
         uses: actions/checkout@v7
@@ -567,6 +566,8 @@ jobs:
       - name: Set the gallery root
         shell: bash
         run: |
+          units="$(python -m tools.gate_units "${{ matrix.unit }}")"
+          echo "UNITS=$units" >> "$GITHUB_ENV"
           temp="${RUNNER_TEMP//\\//}"
           root="$temp/mpf/ui-artifacts"
           echo "GALLERY=$root/runs/${{ github.run_id }}/${{ matrix.unit }}" >> "$GITHUB_ENV"
@@ -709,21 +710,10 @@ jobs:
         if: runner.os == 'macOS'
         timeout-minutes: ${{ fromJSON(env.UNITS)[matrix.unit].budget }}
         shell: bash
-        run: |
-          set -euo pipefail
-          . "$MPF_WORK_DIR/harness_env.sh"
-          # The gallery is the runner's own output, so the guard sits after
-          # it: the upload below is `if: always()`, and a run that produced
-          # no gallery would otherwise ship a green job with an empty
-          # artefact. The runner's verdict still decides the exit code.
-          # -u: the step can be killed at its timeout, and block-buffered
-          # stdout dies with the process - the only macOS run so far left
-          # nothing on stdout but ffmpeg's retries, so what the runner was
-          # waiting for could not be read off the log.
-          rc=0
-          python3 -u tests/harness/runner.py ${{ fromJSON(env.UNITS)[matrix.unit].mode }} ${{ fromJSON(env.UNITS)[matrix.unit].group }} || rc=$?
-          test -s "$HARNESS_RUN_DIR/index.html" || { echo "EVIDENCE MISSING - no gallery at $HARNESS_RUN_DIR"; exit 1; }
-          exit "$rc"
+        env:
+          MODE: ${{ fromJSON(env.UNITS)[matrix.unit].mode }}
+          SCENARIO_GROUP: ${{ fromJSON(env.UNITS)[matrix.unit].group }}
+        run: bash tools/run_gate_macos.sh "$MODE" ${SCENARIO_GROUP:+"$SCENARIO_GROUP"}
 
       # The Windows legs re-downloaded the Cura installer on every one of
       # the seventeen, and re-probed the release for it: measured at
