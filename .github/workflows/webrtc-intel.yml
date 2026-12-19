@@ -1,0 +1,32 @@
+name: Intel WebRTC wheel
+
+on:
+  push:
+    paths:
+      - .github/workflows/webrtc-intel.yml
+      - tools/build_webrtc_intel.sh
+      - tools/webrtc-test-requirements.txt
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15-intel
+    timeout-minutes: 30
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Build and qualify the Intel wheel
+        run: bash tools/build_webrtc_intel.sh "$RUNNER_TEMP/webrtc-intel-release"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: webrtc-intel-release
+          path: ${{ runner.temp }}/webrtc-intel-release/
+          if-no-files-found: error
