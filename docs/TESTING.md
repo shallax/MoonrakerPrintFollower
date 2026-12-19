@@ -14,8 +14,25 @@ The loopback suite also checks that go2rtc rejects signaling redirects and
 ends negotiation when the answer deadline or early ICE candidate limit is hit.
 The WHEP loopback decodes an H.264 keyframe spanning more than 256 RTP
 packets to catch a connected-but-blank camera when reassembly drops the keyframe.
-The HTTPS and WSS loopbacks use the bundled CA trust path and check that an
-untrusted peer is still rejected.
+The HTTPS and WSS loopbacks use the bundled CA trust path and reject an untrusted
+peer. The HTTPS loopback also decodes the large keyframe through a WHEP
+endpoint that requires an API key. A redirect is neither followed nor treated
+as a WHEP session to retire.
+Cura 5.14.1 on macOS decoded a physical 1080p MediaMTX camera both on the LAN
+and through an authenticated HTTPS proxy.
+The receive-buffer test checks that the WebRTC peer can grow a small UDP
+socket buffer without shrinking a larger one. A physical-camera comparison
+on macOS measured fewer missing RTP packets with the larger UDP buffer; it
+did not eliminate packet loss.
+The frame-delivery test holds RGB conversion open while video keeps arriving
+and checks that only the newest waiting frame is converted when it catches up.
+The ICE route test checks that the OS-routed interface is tried first while
+alternate interfaces remain eligible, including when a route cannot be probed.
+On the physical 1080p MediaMTX LAN camera at a 30 FPS target, the packaged
+receiver in Cura 5.14.1 (macOS arm64, Python 3.12) selected the OS route on a
+Mac with two eligible interfaces. It delivered 28.95 FPS at the display
+callback over 50 seconds, with no gaps in 36,443 RTP packets and a longest
+callback gap of 48 ms. This measurement is specific to the tested LAN.
 
 Run `make run_tests`, `make package` and `make library` for the local
 checks. The tag workflow runs the full release gate, including installed-Cura

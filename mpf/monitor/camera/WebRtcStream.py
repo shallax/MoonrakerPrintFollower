@@ -2,6 +2,11 @@
 # SPDX-License-Identifier: GPL-3.0-only
 #
 # Selected release and Git history (newest first):
+# 2026-12-18 — 6.0.2: Prefer the OS-routed interface among equal-priority ICE candidates.
+# 2026-12-18 — 6.0.2: Keep frame conversion and pacing from blocking RTP intake.
+# 2026-12-18 — 6.0.2: Give each peer's UDP sockets space for bursts of video packets.
+# 2026-12-18 — 6.0.2: Verify HTTPS and WSS peers with Cura's bundled CA certificates.
+# 2026-12-18 — 6.0.2: Reassemble large H.264 keyframes with a bounded per-peer buffer.
 # 2026-12-18 — 6.0.2: Reject signaling redirects and bound go2rtc negotiation.
 # 2026-12-18 — 6.0.2: Receive Creality, go2rtc and WHEP video with bounded frame pacing.
 """Receive local WebRTC camera frames on a private asyncio loop.
@@ -11,15 +16,21 @@ The optional aiortc and aiohttp imports are deferred until a stream starts.
 import asyncio
 import base64
 from contextlib import AsyncExitStack
+from ipaddress import ip_address
 import json
+import logging
+import socket
 import threading
-import time
 from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit, urlunsplit
+
+from .WebRtcTls import verified_tls_context
 
 _SIGNALING_TIMEOUT = 25
 _MAX_EARLY_CANDIDATES = 64
 _MAX_ICE_CANDIDATE_LENGTH = 4096
 _VIDEO_RTP_PACKET_CAPACITY = 512
+_VIDEO_UDP_RECEIVE_BYTES = 4 * 1024 ** 2
+_LOG = logging.getLogger(__name__)
 
 
 def camera_transport(camera, url):
@@ -73,6 +84,51 @@ async def _cancel_task(task):
 async def _reject_signaling_redirect(_session, _context, _params):
     # ws_connect follows redirects by default and does not strip X-Api-Key.
     raise RuntimeError("Camera signaling redirects are not allowed")
+
+
+def _reserve_video_receive_buffer(gatherer):
+    # aioice has no public socket option. A burst can overflow its UDP
+    # buffer before the packets ever reach the RTP reassembly buffer.
+    protocols = getattr(getattr(gatherer, "_connection", None), "_protocols", None)
+    if protocols is None:
+        _LOG.warning("WebRTC UDP receive buffer tuning is unavailable for this ICE runtime")
+        return
+    for protocol in protocols:
+        sock = protocol.transport.get_extra_info("socket")
+        if sock is not None:
+            try:
+                if sock.getsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF) < _VIDEO_UDP_RECEIVE_BYTES:
+                    sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, _VIDEO_UDP_RECEIVE_BYTES)
+            except OSError as exc:
+                _LOG.warning("Could not enlarge the WebRTC UDP receive buffer (errno %s)", exc.errno)
+
+
+def _prefer_routed_ice_sockets(gatherer, candidates):
+    protocols = getattr(getattr(gatherer, "_connection", None), "_protocols", None)
+    if not protocols or len(protocols) < 2:
+        return
+    preferred = set()
+    checked = set()
+    for candidate in candidates:
+        endpoint = (candidate.ip, candidate.port)
+        if candidate.protocol.lower() != "udp" or endpoint in checked:
+            continue
+        checked.add(endpoint)
+        try:
+            address = ip_address(candidate.ip)
+        except ValueError:
+            continue  # Let ICE resolve mDNS candidates normally.
+        family = socket.AF_INET if address.version == 4 else socket.AF_INET6
+        try:
+            with socket.socket(family, socket.SOCK_DGRAM) as probe:
+                # UDP connect chooses a local route without sending media or signaling.
+                probe.connect(endpoint)
+                preferred.add(ip_address(probe.getsockname()[0]))
+        except OSError as exc:
+            _LOG.debug("Could not check the OS route for a WebRTC ICE candidate (errno %s)", exc.errno)
+    # aioice pairs sockets in this order and sorts pairs stably by ICE priority.
+    # Break ties without changing the offered candidates or removing fallback paths.
+    protocols.sort(key=lambda protocol: ip_address(protocol.local_candidate.host) not in preferred)
 
 
 async def _go2rtc_offer(session, url, headers, sdp):
@@ -136,11 +192,43 @@ class WebRtcStream:
             with self._lock:
                 self._loop = self._task = None
 
+    async def _stream_video(self, track, convert):
+        pending = asyncio.Queue(maxsize=1)
+
+        async def receive():
+            while True:
+                frame = await asyncio.wait_for(track.recv(), 20)
+                if pending.full():
+                    pending.get_nowait()
+                pending.put_nowait(frame)
+
+        async def display():
+            clock = asyncio.get_running_loop().time
+            last_started = None
+            while True:
+                if last_started is not None:
+                    delay = last_started + self.frame_interval() - clock()
+                    if delay > 0:
+                        await asyncio.sleep(delay)
+                frame = await pending.get()
+                last_started = clock()
+                # Do not let conversion stall packet intake or build a FIFO of old pictures.
+                self.frame_callback(await asyncio.to_thread(convert, frame))
+
+        tasks = [asyncio.create_task(receive()), asyncio.create_task(display())]
+        try:
+            await asyncio.gather(*tasks)
+        finally:
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+
     async def _main(self):
         try:
             import aiohttp
             from aiortc import RTCConfiguration, RTCPeerConnection, RTCSessionDescription
             from aiortc.jitterbuffer import JitterBuffer
+            from aiortc.sdp import candidate_from_sdp
             from PyQt6.QtGui import QImage
         except Exception as exc:
             raise ImportError("WebRTC dependencies could not be loaded") from exc
@@ -176,6 +264,8 @@ class WebRtcStream:
                     capacity=_VIDEO_RTP_PACKET_CAPACITY, is_video=True)
             offer = await pc.createOffer()
             await pc.setLocalDescription(offer)
+            gatherer = receiver.transport.transport.iceGatherer
+            _reserve_video_receive_buffer(gatherer)
             sdp = pc.localDescription.sdp
             url = signaling_url(self.url, self.dialect)
             timeout = aiohttp.ClientTimeout(total=_SIGNALING_TIMEOUT)
@@ -183,8 +273,6 @@ class WebRtcStream:
             trace.on_request_redirect.append(_reject_signaling_redirect)
             connector = None
             if urlsplit(url).scheme in ("https", "wss"):
-                from .WebRtcRuntime import verified_tls_context
-
                 connector = aiohttp.TCPConnector(ssl=verified_tls_context())
             async with aiohttp.ClientSession(timeout=timeout, trace_configs=[trace],
                                              connector=connector) as session, AsyncExitStack() as cleanup:
@@ -200,6 +288,8 @@ class WebRtcStream:
                         content_type = "plain/text"
                     async with session.post(url, data=body, headers={**headers, "Content-Type": content_type},
                                             allow_redirects=False) as response:
+                        if 300 <= response.status < 400:
+                            raise RuntimeError("Camera signaling redirects are not allowed")
                         response.raise_for_status()
                         if self.dialect == "whep" and response.headers.get("Location"):
                             location = urljoin(url, response.headers["Location"])
@@ -214,10 +304,12 @@ class WebRtcStream:
                         answer = data["sdp"]
                     else:
                         answer = raw
+                _prefer_routed_ice_sockets(gatherer, (
+                    candidate_from_sdp(line[len("a=candidate:"):]) for line in answer.splitlines()
+                    if line.startswith("a=candidate:")
+                ))
                 await pc.setRemoteDescription(RTCSessionDescription(sdp=answer, type="answer"))
                 if ws is not None:
-                    from aiortc.sdp import candidate_from_sdp
-
                     async def add_candidate(value):
                         candidate = candidate_from_sdp(value.removeprefix("candidate:"))
                         candidate.sdpMid = "0"
@@ -238,21 +330,13 @@ class WebRtcStream:
                 track = await asyncio.wait_for(tracks.get(), 20)
                 if track is None:
                     raise RuntimeError("Camera connection failed")
-                next_frame = 0.0
-                while True:
-                    frame = await asyncio.wait_for(track.recv(), 20)
-                    now = time.monotonic()
-                    interval = self.frame_interval()
-                    if next_frame and now + min(0.001, interval * 0.05) < next_frame:
-                        continue
-                    if not next_frame or now - next_frame > interval:
-                        next_frame = now + interval
-                    else:
-                        next_frame += interval
+
+                def convert(frame):
                     rgb = frame.reformat(format="rgb24")
                     plane = rgb.planes[0]
-                    image = QImage(bytes(plane), rgb.width, rgb.height, plane.line_size,
-                                   QImage.Format.Format_RGB888).copy()
-                    self.frame_callback(image)
+                    return QImage(memoryview(plane), rgb.width, rgb.height, plane.line_size,
+                                  QImage.Format.Format_RGB888).copy()
+
+                await self._stream_video(track, convert)
         finally:
             await pc.close()

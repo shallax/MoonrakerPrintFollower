@@ -9,9 +9,16 @@ Moonraker Print Follower is licensed under the GNU General Public License versio
   download of the pinned WebRTC packages when needed. Existing MJPEG and
   snapshot cameras remain available without the optional runtime.
 - Limit WebRTC frame conversion to the selected display rate, keep only the
-  latest pending frame, and retire WHEP sessions after failed negotiation.
+  latest pending frame without blocking packet intake, and retire WHEP
+  sessions after failed negotiation.
   Creality signaling has been tested with a local peer; physical printer
   verification remains outstanding.
+- Decode high-bitrate 1080p WebRTC streams with large H.264 keyframes, buffer
+  bursts of incoming video packets, and use Cura's bundled CA certificates
+  for verified HTTPS proxy connections.
+  The Monitor's Live badge now identifies WebRTC, MJPEG, or Snapshot.
+- Try the operating system's camera route first when ICE candidates are
+  equally ranked, without removing fallback interfaces.
 - Remove the Toolhead Endstops readout and its background queries in both
   WebSocket and HTTP modes. These queries could reset Klipper's idle timeout,
   keeping the printer awake and causing continuous Stats log entries.

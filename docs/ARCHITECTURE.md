@@ -249,6 +249,7 @@ correct package ownership.
 | `CameraBridge.py` | The key-carrying camera republisher: an ephemeral loopback listener for configured stream and snapshot requests with the X-Api-Key header, same-origin redirects only, per-connection upstreams | MoonrakerMonitorModel |
 | `WebRtcRuntime.py` | Optional pinned WebRTC package installation, consent and activation | Camera signaling or presentation |
 | `WebRtcStream.py` | WebRTC signaling, peer lifetime, frame pacing and conversion | Qt item state or setup policy |
+| `WebRtcTls.py` | Verified TLS trust shared by setup and signaling | Downloads, peer lifetime or presentation |
 | `MoonrakerMJPGImage.py` | Latest-frame MJPEG presentation and bounded snapshot polling; one decode worker uses QImageReader.read, releasing Python's execution lock during native decoding; UI-owned receive, installation and painting | QML camera item |
 | `DetectionAssets.py` | Pinned model and CPU runtime matrix, with host preflight | Network transfers or Qt presentation |
 | `AssetInstaller.py` | Consented, integrity-checked asset downloads (HTTPS at every redirect, fixed size and SHA-256 regardless of CDN host) and guarded runtime extraction | User-interface state |
@@ -1048,14 +1049,22 @@ parser never reconnects and the decode worker never mutates a QML object.
 path. A configured snapshot remains available at low frame rates. The optional
 `WebRtcRuntime` owns consent, pinned wheel installation and activation in the
 plugin data folder. `WebRtcStream` owns signaling and its peer on a private
-asyncio thread, retires WHEP sessions and converts frames at the display rate.
+asyncio thread and retires WHEP sessions. It drains decoded frames independently
+of display pacing; a worker converts only the latest pending frame to RGB so
+slow display preparation cannot hold up RTP intake or queue stale pictures.
 Each camera receiver has a bounded RTP reassembly buffer sized for fragmented
 H.264 keyframes from high-bitrate webcams. It is local to the peer, not a
-change to aiortc defaults or the queue of decoded frames.
+change to aiortc defaults or the queue of decoded frames. Before negotiation
+starts receiving media, it also requests a larger UDP receive buffer on its
+own ICE sockets, within the OS limit, to absorb bursts of keyframe packets.
+When equal-priority ICE sockets can reach the same camera, the receiver tries
+the interface chosen by the OS route first, without dropping other candidates.
+This only orders connectivity checks; ICE still selects a working pair. The
+route check uses numeric UDP media endpoints in the answer, not the HTTP proxy.
 Signaling never follows redirects. go2rtc has one deadline for the offer and
 answer exchange and holds only a bounded set of pre-answer ICE candidates.
-HTTPS and WSS signaling retain the default trust store and add Cura's bundled
-CA certificates, since frozen Cura may have no default OpenSSL CA file.
+`WebRtcTls` keeps the default trust store and adds Cura's bundled CA certificates
+for downloads and secure signaling; frozen Cura may have no default OpenSSL CA file.
 The Qt image item holds the latest pending WebRTC frame behind a single queued
 wakeup. Its camera controller supplies setup and signaling capabilities
 separately from the detection receiver.

@@ -3,6 +3,7 @@
 # Licensed under GNU GPLv3 (version 3 only); see LICENSE.
 #
 # Selected release and Git history (newest first; original provenance retained):
+# 2026-12-18 — 6.0.2: Verify the transport-aware Live badge keeps its connection gate.
 # 2026-12-18 — 6.0.2: Allow the conditional WebRTC setup prompt in the visibility contract.
 # 2026-12-18 — 6.0.2: Assert the Monitor no longer exposes endstop readouts.
 # 2026-10-20 — 6.0.0: Inspect detection owners and preserve fixed-layout gates after QML extraction.
@@ -4022,7 +4023,8 @@ Item {
         self.assertIn("connectionDotColour", harness.STATUS_PANE_QML + harness.STATUS_COLLAPSED_READOUT_QML)
         self.assertIn('text: root.printerModel != null && root.printerModel.monitorConnected ? (root.printerModel.connectionDetail.length > 0 ? "Connected to Moonraker — " + root.printerModel.connectionDetail + "." : "Connected to Moonraker.") : "Disconnected from Moonraker."', harness.STATUS_PANE_QML)
         self.assertIn("id: statusCollapsedTitle", harness.STATUS_COLLAPSED_READOUT_QML)
-        self.assertIn('text: "Live"', harness.CAMERA_VIEWPORT_QML)
+        self.assertRegex(harness.CAMERA_VIEWPORT_QML,
+                         r'id: cameraLiveBadge\s+objectName: "cameraLiveBadge"\s+visible: root.cameraControlLive\b')
         self.assertIn('color: MoonrakerTheme.cameraVeil', harness.CAMERA_VIEWPORT_QML)
         self.assertIn('text: (root.printerModel != null && root.printerModel.cameraRecovering) ? "Camera recovering…" : "Camera offline"', harness.CAMERA_VIEWPORT_QML)
         model = self.monitor()

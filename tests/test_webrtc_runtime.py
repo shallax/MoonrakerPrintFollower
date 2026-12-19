@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 #
 # Selected release and Git history (newest first):
+# 2026-12-18 — 6.0.2: Check the canonical import path on hosts with aliased temp directories.
 # 2026-12-18 — 6.0.2: Check pinned installation, cancellation and dependency recovery.
 import hashlib
 import importlib.util

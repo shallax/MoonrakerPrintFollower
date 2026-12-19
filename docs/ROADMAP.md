@@ -18,8 +18,12 @@ Release notes are maintained in
 The `codex/release-v6.0.2` candidate adds automatic selection of Creality,
 go2rtc and MediaMTX WebRTC cameras. WebRTC packages are optional and installed
 in the plugin's data folder after consent. Existing MJPEG and snapshot
-streams remain available. Local peers cover signaling and playback; a physical
-Creality printer is still needed to confirm firmware behaviour.
+streams remain available. The Live badge identifies the active transport.
+WebRTC handles large H.264 keyframes, keeps display work off the receive loop,
+and tries the OS-routed interface first among equally ranked ICE candidates. Local peers
+cover signaling and playback; a physical MediaMTX camera was checked on the
+LAN and through HTTPS signaling. A physical Creality printer is still needed
+to confirm firmware behaviour.
 
 This patch removes the Monitor Endstops readout and its background queries.
 Klipper can reach its idle timeout while Cura remains connected. The Monitor

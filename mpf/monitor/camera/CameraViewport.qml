@@ -3,6 +3,7 @@
 // Licensed under GNU GPLv3 (version 3 only); see LICENSE.
 //
 // Selected release and Git history (newest first; original provenance retained):
+// 2026-12-18 — 6.0.2: Label the camera transport in the Live badge.
 // 2026-12-18 — 6.0.2: Offer WebRTC setup and leave WebRTC connection timing to its stream.
 // 2026-10-18 — 6.0.0: Detect frozen decoded streams and suppress stale Live indicators.
 // 2026-10-12 [5a32b35] Prepare 5.4.0 runtime mirror and follower controls

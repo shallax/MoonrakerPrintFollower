@@ -2,6 +2,8 @@
 # SPDX-License-Identifier: GPL-3.0-only
 #
 # Selected release and Git history (newest first):
+# 2026-12-18 — 6.0.2: Verify ICE check ordering against the actual aioice runtime.
+# 2026-12-18 — 6.0.2: Verify secure signaling trust and decoding of large H.264 keyframes.
 # 2026-12-18 — 6.0.2: Verify redirect rejection and bounded go2rtc negotiation.
 # 2026-12-18 — 6.0.2: Exercise signaling, trickle ICE, frame pacing and session retirement.
 """Optional local WebRTC integration tests. No printer or internet is required."""
@@ -11,12 +13,12 @@ from datetime import datetime, timedelta, timezone
 from fractions import Fraction
 import importlib.util
 from ipaddress import IPv4Address
-from itertools import chain, repeat
 import json
 from pathlib import Path
 import random
 import ssl
 import tempfile
+import time
 from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
@@ -99,12 +101,16 @@ class WebRtcLoopbackTests(unittest.IsolatedAsyncioTestCase):
             return web.Response()
 
         async def whep(request):
-            sdp = await request.text()
             source = request.match_info["stream"]
+            if source == "redirect":
+                raise web.HTTPTemporaryRedirect(location="/redirect-target")
+            if source == "protected" and request.headers.get("X-Api-Key") != "fixture":
+                raise web.HTTPUnauthorized()
+            sdp = await request.text()
             if source == "invalid":
                 result = "invalid SDP"
             else:
-                track = self.fragmented_h264_track() if source == "large-keyframe" else None
+                track = self.fragmented_h264_track() if source in ("large-keyframe", "protected") else None
                 result = await answer(sdp, track)
             return web.Response(text=result, status=201, content_type="application/sdp",
                                 headers={"Location": "/session/1"})
@@ -116,7 +122,7 @@ class WebRtcLoopbackTests(unittest.IsolatedAsyncioTestCase):
         app = web.Application()
         app.router.add_post("/call/webrtc_local", creality)
         app.router.add_get("/api/ws", go2rtc)
-        app.router.add_get("/redirect-target", redirect_target)
+        app.router.add_route("*", "/redirect-target", redirect_target)
         app.router.add_post("/{stream}/whep", whep)
         app.router.add_delete("/session/1", delete_session)
         self.runner = web.AppRunner(app)
@@ -129,7 +135,8 @@ class WebRtcLoopbackTests(unittest.IsolatedAsyncioTestCase):
         await asyncio.gather(*(peer.close() for peer in self.peers))
         await self.runner.cleanup()
 
-    async def receive_frames(self, path, dialect, count=1, interval=lambda: 0, on_frame=lambda _: None):
+    async def receive_frames(self, path, dialect, count=1, interval=lambda: 0,
+                             on_frame=lambda _: None, api_key=""):
         from mpf.monitor.camera.WebRtcStream import WebRtcStream
         loop = asyncio.get_running_loop()
         frames = asyncio.Queue()
@@ -138,7 +145,7 @@ class WebRtcLoopbackTests(unittest.IsolatedAsyncioTestCase):
             on_frame(image)
             loop.call_soon_threadsafe(frames.put_nowait, image)
 
-        stream = WebRtcStream(self.base + path, dialect, "", receive,
+        stream = WebRtcStream(self.base + path, dialect, api_key, receive,
                               lambda error: loop.call_soon_threadsafe(frames.put_nowait, error), interval)
         stream.start()
         try:
@@ -153,14 +160,12 @@ class WebRtcLoopbackTests(unittest.IsolatedAsyncioTestCase):
         await self.receive_frames("/call/webrtc_local", "creality")
 
     async def test_creality_base64_answer_and_frame_pacing(self):
-        from mpf.monitor.camera import WebRtcStream
-        clock = Mock(side_effect=chain((1.0, 1.01), repeat(1.1)))
         displayed_at = []
-        with patch.object(WebRtcStream, "time", SimpleNamespace(monotonic=clock)):
-            await self.receive_frames("/call/webrtc_local?answer=base64", "creality",
-                                      count=2, interval=lambda: 0.1,
-                                      on_frame=lambda _: displayed_at.append(clock.call_count))
-        self.assertEqual(displayed_at, [1, 3])
+        await self.receive_frames("/call/webrtc_local?answer=base64", "creality",
+                                  count=5, interval=lambda: 0.1,
+                                  on_frame=lambda _: displayed_at.append(time.monotonic()))
+        # A 30 FPS peer must not bypass the 10 FPS cap after conversion warms up.
+        self.assertGreaterEqual(displayed_at[-1] - displayed_at[1], 0.27)
 
     async def test_go2rtc(self):
         from aiortc import RTCPeerConnection
@@ -178,6 +183,32 @@ class WebRtcLoopbackTests(unittest.IsolatedAsyncioTestCase):
     async def test_whep(self):
         await self.receive_frames("/front/whep", "whep")
         await asyncio.wait_for(self.whep_deleted.wait(), 5)
+
+    async def test_aioice_checks_the_routed_socket_first_when_candidate_priorities_tie(self):
+        from aioice import Candidate
+        from aioice.ice import StunProtocol
+        from aiortc import RTCIceGatherer
+        from aiortc.sdp import candidate_from_sdp
+        from mpf.monitor.camera.WebRtcStream import _prefer_routed_ice_sockets
+
+        gatherer = RTCIceGatherer(iceServers=[])
+        connection = gatherer._connection
+
+        def candidate(host):
+            return Candidate(foundation=host, component=1, transport="udp", priority=2130706431,
+                             host=host, port=11443, type="host")
+
+        for host in ("192.0.2.1", "192.0.2.2"):
+            protocol = StunProtocol(connection)
+            protocol.local_candidate = candidate(host)
+            connection._protocols.append(protocol)
+        remote = candidate("192.0.2.8")
+        with patch("mpf.monitor.camera.WebRtcStream.socket.socket") as make_socket:
+            make_socket.return_value.__enter__.return_value.getsockname.return_value = ("192.0.2.2", 11544)
+            _prefer_routed_ice_sockets(gatherer, [candidate_from_sdp(remote.to_sdp())])
+        await connection.add_remote_candidate(remote)
+        self.assertEqual([pair.local_candidate.host for pair in connection._check_list],
+                         ["192.0.2.2", "192.0.2.1"])
 
     async def test_secure_signaling_trusts_the_bundled_ca_but_not_an_unknown_peer(self):
         from aiohttp import web
@@ -212,7 +243,10 @@ class WebRtcLoopbackTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(await self.stream_failure("/front/whep", "whep"),
                              "ClientConnectorCertificateError")
         with patch.dict("sys.modules", {"certifi": SimpleNamespace(where=lambda: str(cert_path))}):
-            await self.receive_frames("/front/whep", "whep")
+            sizes = []
+            await self.receive_frames("/protected/whep", "whep", api_key="fixture",
+                                      on_frame=lambda frame: sizes.append((frame.width(), frame.height())))
+            self.assertEqual(sizes[0], (1920, 1080))
             await asyncio.wait_for(self.whep_deleted.wait(), 5)
             await self.receive_frames("/api/ws?src=front", "go2rtc")
 
@@ -222,10 +256,10 @@ class WebRtcLoopbackTests(unittest.IsolatedAsyncioTestCase):
         from aiortc.codecs.h264 import H264Encoder
 
         encoder = av.CodecContext.create("libx264", "w")
-        encoder.width, encoder.height = 960, 540
+        encoder.width, encoder.height = 1920, 1080
         encoder.pix_fmt = "yuv420p"
         encoder.time_base = Fraction(1, 30)
-        encoder.options = {"preset": "ultrafast", "tune": "zerolatency", "qp": "28"}
+        encoder.options = {"preset": "ultrafast", "tune": "zerolatency", "qp": "47"}
         frame = av.VideoFrame(encoder.width, encoder.height, encoder.pix_fmt)
         frame.pts = 0
         frame.planes[0].update(random.Random(42).randbytes(frame.planes[0].buffer_size))
@@ -251,7 +285,7 @@ class WebRtcLoopbackTests(unittest.IsolatedAsyncioTestCase):
         await self.receive_frames("/large-keyframe/whep", "whep",
                                   on_frame=lambda frame: sizes.append((frame.width(), frame.height())))
         self.assertTrue(sizes)
-        self.assertEqual(sizes[0], (960, 540))
+        self.assertEqual(sizes[0], (1920, 1080))
 
     async def stream_failure(self, path, dialect, timeout=20):
         from mpf.monitor.camera.WebRtcStream import WebRtcStream
@@ -271,6 +305,11 @@ class WebRtcLoopbackTests(unittest.IsolatedAsyncioTestCase):
     async def test_whep_retires_session_when_negotiation_fails(self):
         self.assertEqual(await self.stream_failure("/invalid/whep", "whep"), "ValueError")
         await asyncio.wait_for(self.whep_deleted.wait(), 5)
+
+    async def test_whep_does_not_follow_or_retire_a_redirect_target(self):
+        error = await self.stream_failure("/redirect/whep", "whep")
+        self.assertFalse(self.redirect_followed.is_set())
+        self.assertEqual(error, "RuntimeError")
 
     async def test_go2rtc_handles_signaling_error_or_close(self):
         for result in ("error", "closed"):
