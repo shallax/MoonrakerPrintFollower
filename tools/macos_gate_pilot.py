@@ -15,8 +15,7 @@ import sys
 import time
 
 from tools.gate_summary import render
-
-INVENTORY = Path(__file__).with_name("gate_units.json")
+from tools.gate_units import load
 # Balance baseline job execution time, not the interval spent waiting for
 # a runner. Keep the two-boot unit and the other Cura version by themselves.
 GROUPED = (
@@ -83,6 +82,9 @@ def run_unit(name, spec, work_root, gallery_root):
             stage = "scenario"
             rc = run_phase(["bash", "tools/run_gate_macos.sh", spec["mode"], *group],
                            env, spec["budget"], groups)
+    except OSError as error:
+        print(f"{name}: {stage}: {error}", file=sys.stderr)
+        rc = 1
     finally:
         # The simulator and first Cura boot intentionally outlive setup.
         # Stop only the process groups started by this unit, before
@@ -94,6 +96,14 @@ def run_unit(name, spec, work_root, gallery_root):
             except ProcessLookupError:
                 pass
         elapsed = time.monotonic() - started
+        diagnostic = subprocess.run(
+            ["bash", "-c", 'if [ -f "$MPF_WORK_DIR/harness_env.sh" ]; then '
+             '. "$MPF_WORK_DIR/harness_env.sh"; fi; '
+             'python tools/collect_native_diagnostics.py --output "$RUN_DIR_NAME/native-diagnostics"'],
+            env=env, check=False,
+        )
+        if diagnostic.returncode and not rc:
+            stage, rc = "diagnostics", diagnostic.returncode
         verdict = {"unit": name, "exit_code": rc, "stage": stage, "seconds": elapsed}
         (gallery / "verdict.json").write_text(json.dumps(verdict) + "\n", encoding="utf-8")
         summary = Path(os.environ["GITHUB_STEP_SUMMARY"])
@@ -101,12 +111,6 @@ def run_unit(name, spec, work_root, gallery_root):
             status = "PASS" if rc == 0 else f"FAIL ({stage}, exit {rc})"
             out.write(f"## {name}: {status} in {elapsed:.1f}s\n\n")
             out.write(render(gallery, f"macOS pilot: {name}"))
-        subprocess.run(
-            ["bash", "-c", 'if [ -f "$MPF_WORK_DIR/harness_env.sh" ]; then '
-             '. "$MPF_WORK_DIR/harness_env.sh"; fi; '
-             'python tools/collect_native_diagnostics.py --output "$RUN_DIR_NAME/native-diagnostics"'],
-            env=env, check=True,
-        )
     return rc
 
 
@@ -120,7 +124,7 @@ def main():
     execute.add_argument("--gallery", required=True, type=Path)
     execute.add_argument("units", nargs="+")
     args = parser.parse_args()
-    inventory = json.loads(INVENTORY.read_text(encoding="utf-8"))
+    inventory = load()
     if args.command == "matrix":
         print(json.dumps(matrix(inventory, args.layout)))
         return 0
