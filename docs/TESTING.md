@@ -1409,3 +1409,32 @@ but do not replace the canonical Linux pixels.
 Never close or restart a user's Cura during recovery. Before an explicitly requested
 restart, verify a terminal recovery outcome in both the current UI and logs; a
 selected point or a stationary nozzle alone does not establish completion.
+# CI timing baseline and macOS shard pilot
+
+The observed [PR run 50477021716](https://github.com/shallax/MoonrakerPrintFollower/actions/runs/50477021716)
+took 75m02s and ran all 51 real-Cura jobs. The first macOS gate job
+started at 49m43s, about 20m47s after the last gate prerequisite (repeat-boot
+smoke) finished. That interval is runner wait, not test execution. The 17
+macOS gate jobs used 87m41s of summed job time (median 4m33s, longest 10m34s).
+The [same-head push run](https://github.com/shallax/MoonrakerPrintFollower/actions/runs/50477018566)
+ran for 26m14s and competed for capacity; these timestamps do not establish
+how much it contributed to the queue. The
+[Python 3.12 job](https://github.com/shallax/MoonrakerPrintFollower/actions/runs/50477021716/job/155750849155)
+spent 7m36s checking coverage (6,421 cases across 301 modules) and then
+6m46s running a separate, divergent JUnit pass. That second invocation is
+removed; it was not the last prerequisite on this run.
+
+To compare layouts on the same candidate commit, dispatch `leg.yml` with
+`macos_shards=baseline` (17 jobs) and then `macos_shards=grouped` (7 jobs),
+as separate runs so the layouts don't compete with each other. Both run the
+same inventory, versions and per-unit budgets and upload a gallery, a
+verdict and elapsed seconds for each unit. Each unit gets a fresh Cura
+profile and its own scratch directory; first install (both boots) and
+the Cura 5.13 smoke check remain standalone.
+
+Compare first runner start minus package completion, summed macOS job
+duration, and last macOS finish minus package completion. Check matching
+scenario/step verdicts and galleries, including both first-install boots,
+before interpreting timings. This pilot does not replace or rename any
+required check. There is no measured hosted speedup for the grouped layout
+yet.

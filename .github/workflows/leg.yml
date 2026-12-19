@@ -64,6 +64,11 @@ on:
         description: "Launch macOS Cura under LLDB to retain native crash frames"
         type: boolean
         default: false
+      macos_shards:
+        description: "Run the full macOS gate inventory as a non-required timing pilot"
+        type: choice
+        options: ["off", "baseline", "grouped"]
+        default: "off"
 
 permissions:
   contents: read
@@ -71,7 +76,7 @@ permissions:
 
 jobs:
   leg:
-    if: ${{ !inputs.render_diagnosis }}
+    if: ${{ !inputs.render_diagnosis && inputs.macos_shards == 'off' }}
     uses: ./.github/workflows/gate-leg.yml
     with:
       os: ${{ inputs.os }}
@@ -82,5 +87,10 @@ jobs:
       UNITS: >-
         {"${{ inputs.unit }}": {"mode": "${{ inputs.mode }}", "budget": ${{ inputs.budget }}, "cura": "${{ inputs.cura }}", "group": "${{ inputs.group }}"}}
   renderer-diagnosis:
-    if: ${{ inputs.render_diagnosis }}
+    if: ${{ inputs.render_diagnosis && inputs.macos_shards == 'off' }}
     uses: ./.github/workflows/macos-render-diagnosis.yml
+  macos-pilot:
+    if: ${{ inputs.macos_shards != 'off' }}
+    uses: ./.github/workflows/macos-gate-pilot.yml
+    with:
+      layout: ${{ inputs.macos_shards }}

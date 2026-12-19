@@ -1,0 +1,80 @@
+# Copyright 2026 Thomas Pedley <moonrakerprintfollower@maintain.contact>
+# SPDX-License-Identifier: GPL-3.0-only
+
+name: macOS gate shard pilot
+
+on:
+  workflow_call:
+    inputs:
+      layout:
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+env:
+  PYTHONUNBUFFERED: "1"
+  PYTHONUTF8: "1"
+
+jobs:
+  prepare:
+    runs-on: ubuntu-26.04
+    outputs:
+      matrix: ${{ steps.matrix.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      - name: Build the same package for every shard
+        run: |
+          python -m pip install PySide6-Addons==6.10.2
+          python tools/native/dev.py package
+      - uses: actions/upload-artifact@v7
+        with:
+          name: macos-pilot-package
+          path: dist/
+          if-no-files-found: error
+      - name: Generate the complete macOS inventory
+        id: matrix
+        env:
+          LAYOUT: ${{ inputs.layout }}
+        run: |
+          matrix="$(python -m tools.macos_gate_pilot matrix "$LAYOUT")"
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+
+  run:
+    name: ${{ inputs.layout }} macOS shard ${{ matrix.shard }}
+    needs: prepare
+    runs-on: macos-latest
+    timeout-minutes: 190
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      - uses: actions/download-artifact@v8
+        with:
+          name: macos-pilot-package
+          path: dist/
+      - name: Run the units in fresh Cura profiles
+        shell: bash
+        env:
+          UNITS: ${{ matrix.units }}
+        run: |
+          read -r -a units <<< "$UNITS"
+          python -m tools.macos_gate_pilot run \
+            --work "$RUNNER_TEMP/mpf-pilot-work" \
+            --gallery "$RUNNER_TEMP/mpf-pilot-galleries" \
+            "${units[@]}"
+      - name: Upload per-unit galleries, diagnostics and verdicts
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: macos-pilot-${{ inputs.layout }}-${{ matrix.shard }}
+          path: ${{ runner.temp }}/mpf-pilot-galleries/
+          if-no-files-found: error
