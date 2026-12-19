@@ -15,9 +15,6 @@
 name: CI
 
 on:
-  push:
-    branches:
-      - "**"
   pull_request:
   workflow_call:
     inputs:
@@ -31,6 +28,11 @@ on:
   schedule:
     - cron: "23 7 * * 3"
 
+# Only new PR events supersede earlier runs of this PR. A push, release,
+# manual dispatch, or rerun of an old PR attempt cannot cancel its checks.
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && github.run_attempt == 1 && format('ci-pr-{0}', github.event.pull_request.number) || format('ci-run-{0}-{1}', github.run_id, github.run_attempt) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.run_attempt == 1 }}
 
 # Every python process in these jobs runs unbuffered. A step whose
 # output lands only when the process exits is unreadable while it runs —

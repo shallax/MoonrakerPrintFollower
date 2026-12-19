@@ -126,7 +126,12 @@ are visible; a Python 3.14 patch release difference is acceptable.
 - For local full validation, `make all` runs shader compilation, lint, the
   full suite, fresh captures, capture determinism, package verification and
   the local package snapshot and installed-library verification in that order. GitHub CI enforces the full suite
-  on pushes and pull requests; the pre-commit hook runs fast checks only.
+  on standalone branch pushes and pull requests; the pre-commit hook runs
+  fast checks only. Default-branch pushes always run **Branch CI**. Other
+  pushes use that workflow unless **CI** already has a qualifying run for
+  the same open PR, source repository, branch and commit. If Actions
+  cannot verify the match, it runs both rather than losing validation.
+  The push workflow never cancels or supplies the required PR checks.
 - **To run a subset of the tests, use `make test_files`, never one
   `unittest` invocation naming several files.** For a fast local loop, run
   `make test_files FILES="tests.test_monitor_qml_contracts tests.test_index"`

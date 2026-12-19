@@ -1,0 +1,45 @@
+# Copyright 2026 Thomas Pedley <moonrakerprintfollower@maintain.contact>
+# SPDX-License-Identifier: GPL-3.0-only
+
+name: Branch CI
+
+on:
+  push:
+    branches:
+      - "**"
+
+concurrency:
+  group: ${{ github.run_attempt == 1 && format('branch-ci-{0}', github.ref) || format('branch-ci-rerun-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.run_attempt == 1 }}
+
+jobs:
+  route:
+    name: Check for matching PR CI
+    runs-on: ubuntu-26.04
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+    outputs:
+      run_ci: ${{ steps.route.outputs.run_ci }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Route the branch push
+        id: route
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/branch_ci.py
+
+  branch:
+    # A reusable call prefixes these checks, so skipped push jobs can
+    # never satisfy or collide with required checks from the PR workflow.
+    if: ${{ !cancelled() && needs.route.outputs.run_ci != 'false' }}
+    needs: route
+    permissions:
+      contents: read
+      packages: read
+      security-events: write
+    uses: ./.github/workflows/ci.yml
+    secrets: inherit
