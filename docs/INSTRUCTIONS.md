@@ -128,7 +128,9 @@ are visible; a Python 3.14 patch release difference is acceptable.
   the local package snapshot and installed-library verification in that order. GitHub CI enforces the full suite
   on pushes and pull requests; the pre-commit hook runs fast checks only.
 - **To run a subset of the tests, use `make test_files`, never one
-  `unittest` invocation naming several files.** A single
+  `unittest` invocation naming several files.** For a fast local loop, run
+  `make test_files FILES="tests.test_monitor_qml_contracts tests.test_index"`
+  with the dotted module names for the files you changed. A single
   `python3 -m unittest tests.a tests.b tests.c` runs those files
   SERIALLY inside one process — that is where the minutes go — and the
   real-Qt files cannot share a process in any case: the QML domain files
@@ -139,9 +141,12 @@ are visible; a Python 3.14 patch release difference is acceptable.
   workers at a time (native default: core count capped at 16; Linux
   container `test_files` default: 8), one log and one verdict line per
   file, and a non-zero exit if ANY file fails. It never reports a pass for an empty
-  list. CI runs the full suite once per Python version; the 3.12 matrix leg
-  measures coverage during that run. Its optional Codecov JUnit report then
-  repeats the tests on 3.12 only, in isolated files (`JOBS`, default 2).
+  list. CI runs the full suite once per Python version. The 3.12 coverage
+  workers emit JUnit and per-module process timings (including startup) during
+  that same run, including the nested harness modules. Download
+  `python-312-test-reports` on a passing or failing test run; Codecov receives
+  the same JUnit report. The seek performance test still runs alone, without
+  coverage instrumentation.
   Qt raster-drain tests use wall-clock deadlines alongside event-loop-turn
   floors: workers run on real threads even when the follower clock is
   simulated, so a fixed turn count can expire before a loaded Windows

@@ -323,18 +323,9 @@ jobs:
           COVERAGE_CORE: sysmon
         run: |
           python -c "from PyQt6.QtCore import QCoreApplication; import aiohttp, aiortc"
-          xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 MPF_REQUIRE_OFFSCREEN_GL=1 python - <<'PY'
-          import os
-          from pathlib import Path
-          import subprocess
-          import sys
-
-          modules = [".".join(path.with_suffix("").parts)
-                     for path in sorted(Path("tests").rglob("test_*.py"))]
-          destination = str(Path(os.environ["RUNNER_TEMP"]) / "coverage")
-          subprocess.run([sys.executable, "tools/run_some.py", "--jobs", "2",
-                          "--coverage-dir", destination, *modules], check=True)
-          PY
+          xvfb-run -a env QT_QPA_PLATFORM=offscreen LIBGL_ALWAYS_SOFTWARE=1 MPF_REQUIRE_OFFSCREEN_GL=1 \
+            python tools/run_some.py --discover --jobs 2 --shards 1 \
+              --coverage-dir "$RUNNER_TEMP/coverage" --report-dir test-reports
           coverage combine "$RUNNER_TEMP/coverage"
           coverage report --include="mpf/*" --fail-under=95
           coverage json -o coverage.json
@@ -349,17 +340,22 @@ jobs:
           files: coverage.xml
           fail_ci_if_error: false
 
-      - name: Write Python 3.12 JUnit report
-        if: matrix.python-version == '3.12'
-        run: python tools/unittest_junit.py
+      - name: Preserve Python 3.12 test results and timings
+        if: ${{ !cancelled() && matrix.python-version == '3.12' && hashFiles('test-reports/tests.junit.xml') != '' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: python-312-test-reports
+          path: test-reports/
+          if-no-files-found: error
 
       - name: Upload Python 3.12 test results to Codecov
-        if: matrix.python-version == '3.12'
+        if: ${{ !cancelled() && matrix.python-version == '3.12' && hashFiles('test-reports/tests.junit.xml') != '' }}
         uses: codecov/codecov-action@v7
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
-          files: tests.junit.xml
+          files: test-reports/tests.junit.xml
           report_type: test_results
+          fail_ci_if_error: false
 
   ci-package:
     name: Build package
