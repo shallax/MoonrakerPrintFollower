@@ -99,6 +99,7 @@ class MacOSGatePilot(unittest.TestCase):
             second = json.loads((root / "gallery/group-connection/verdict.json").read_text(encoding="utf-8"))
             self.assertEqual((first["stage"], first["exit_code"]), ("scenario", 1))
             self.assertEqual((second["stage"], second["exit_code"]), ("native setup", 124))
+            self.assertIn("firstinstall repeat boot", (root / "summary").read_text(encoding="utf-8"))
             argv, env, budget, _ = run.call_args.args
             self.assertEqual(argv[-1:], ["firstinstall"])
             self.assertEqual(budget, 10)

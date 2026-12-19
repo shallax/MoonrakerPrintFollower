@@ -17,7 +17,11 @@ _INVALID_XML = re.compile(r"[^\x09\x0a\x0d\x20-\ud7ff\ue000-\ufffd\U00010000-\U0
 
 
 def case(test_id, kind=None, message="", seconds=0.0):
-    classname, _, name = test_id.rpartition(".")
+    if " (" in test_id and test_id.endswith(")"):
+        # unittest describes failures/skips outside a case as `setUpClass (Class)`.
+        name, classname = test_id[:-1].split(" (", 1)
+    else:
+        classname, _, name = test_id.rpartition(".")
     return {"classname": classname, "name": name, "kind": kind,
             "message": message, "seconds": seconds}
 

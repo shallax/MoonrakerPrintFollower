@@ -86,8 +86,11 @@ class TestReporting(unittest.TestCase):
                     def test_unexpected_success(self):
                         pass
 
-                @unittest.skip("class unavailable")
                 class ClassSkip(unittest.TestCase):
+                    @classmethod
+                    def setUpClass(cls):
+                        raise unittest.SkipTest("class unavailable")
+
                     def test_skip(self):
                         pass
             """,
@@ -97,10 +100,11 @@ class TestReporting(unittest.TestCase):
         })
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertEqual(suite.get("failures"), "2")
-        self.assertEqual(suite.get("errors"), "3")
+        self.assertEqual(suite.get("errors"), "4")
         self.assertEqual(suite.get("skipped"), "2")
         self.assertIn("sample", suite.find(".//failure").text)
         self.assertIn("unavailable", {node.get("message") for node in suite.findall(".//skipped")})
+        self.assertIsNotNone(suite.find("testcase[@classname='tests.test_verdicts.ClassSkip'][@name='setUpClass']"))
         self.assertEqual([record["exit_code"] for record in timings["modules"]], [1, 1, 1, 17])
         self.assertIn("test_worker_exit", result.stdout)
         self.assertIn("FAIL", result.stdout)

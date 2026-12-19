@@ -111,6 +111,8 @@ def run_unit(name, spec, work_root, gallery_root):
             status = "PASS" if rc == 0 else f"FAIL ({stage}, exit {rc})"
             out.write(f"## {name}: {status} in {elapsed:.1f}s\n\n")
             out.write(render(gallery, f"macOS pilot: {name}"))
+            if spec["mode"] == "firstinstall":
+                out.write(render(gallery / "boot2", "macOS pilot: firstinstall repeat boot"))
     return rc
 
 
