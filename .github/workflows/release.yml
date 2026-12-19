@@ -1,187 +1,128 @@
-# Copyright 2026 Thomas Pedley <moonrakerprintfollower@maintain.contact>
 # SPDX-License-Identifier: GPL-3.0-only
-# Licensed under GNU GPLv3 (version 3 only); see LICENSE.
-#
-# Selected release and Git history (newest first; original provenance retained):
-# 2026-12-19 — Stage and verify the Intel macOS WebRTC wheel and its source bundle.
-# 2026-11-09 — Fix release notes generation for 6.0.1.
-# 2026-10-20 — Automatically stage and require the pinned runtime source/notices companion.
-# 2026-10-18 — 6.0.0: Include the verified reusable Python wheel in future release assets.
-# 2026-10-12 Prepare 5.4.0 runtime mirror and follower controls
-# 2026-10-12 Mirror optional runtime assets on plugin releases
-# 2026-09-06 Consolidate release packaging maintenance
-
 name: Release
 
 on:
   push:
     tags:
       - "v*"
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: Full qualified main commit SHA
+        required: true
+        type: string
+      tag:
+        description: Version tag (vX.Y.Z)
+        required: true
+        type: string
+      qualification_run:
+        description: Successful Qualify release run ID
+        required: true
+        type: string
 
 permissions:
-  actions: read
-  contents: write
-  packages: write
-  pull-requests: read
-  security-events: write
+  contents: read
 
 jobs:
-  prepare:
-    name: Prepare tag release
+  qualify-tag:
+    if: github.event_name == 'push'
+    permissions:
+      contents: read
+      actions: read
+      packages: read
+      security-events: write
+    uses: ./.github/workflows/release-qualify.yml
+    with:
+      tag: ${{ github.ref_name }}
+
+  select:
+    name: Bind qualification to this release
+    needs: qualify-tag
+    if: >-
+      ${{ !cancelled() &&
+      ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'push' && needs.qualify-tag.result == 'success')) }}
     runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+      actions: read
+    env:
+      RELEASE_TAG: ${{ github.event_name == 'push' && github.ref_name || inputs.tag }}
+      RELEASE_COMMIT: ${{ inputs.commit }}
+      QUALIFICATION_RUN: ${{ github.event_name == 'push' && github.run_id || inputs.qualification_run }}
+      GH_TOKEN: ${{ github.token }}
+    outputs:
+      artifact: ${{ steps.select.outputs.artifact }}
+      attempt: ${{ steps.select.outputs.attempt }}
     steps:
-      - name: Check out tagged source
-        uses: actions/checkout@v7
+      - uses: actions/checkout@v7
         with:
-          fetch-depth: 0
-
-      - name: Require tag on current main
-        run: |
-          git fetch --no-tags origin '+refs/heads/main:refs/remotes/origin/main'
-          tag_commit="$(git rev-parse HEAD)"
-          main_commit="$(git rev-parse refs/remotes/origin/main)"
-          if [[ "$tag_commit" != "$main_commit" ]]; then
-            echo "::error::Release tag must point to current main ($main_commit); got $tag_commit"
-            exit 1
-          fi
-
-      - name: Set up Python
-        uses: actions/setup-python@v7
+          persist-credentials: false
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
+      - name: Validate source and resolve the immutable artifact ID
+        id: select
+        run: python tools/release_candidate.py select
 
-      - name: Validate tag and metadata versions
-        run: |
-          python - <<'PYCODE'
-          import json
-          import os
-          import pathlib
-          from tools.stage_runtime_companion import SOURCE_TAG
+  publish:
+    name: Promote exact bytes to a draft
+    needs: select
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: write
+      actions: read
+    concurrency:
+      group: release-draft-${{ github.event_name == 'push' && github.ref_name || inputs.tag }}
+      cancel-in-progress: false
+    env:
+      RELEASE_TAG: ${{ github.event_name == 'push' && github.ref_name || inputs.tag }}
+      RELEASE_COMMIT: ${{ inputs.commit }}
+      QUALIFICATION_RUN: ${{ github.event_name == 'push' && github.run_id || inputs.qualification_run }}
+      QUALIFICATION_ATTEMPT: ${{ needs.select.outputs.attempt }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      - name: Download the selected immutable candidate
+        uses: actions/download-artifact@v8
+        with:
+          artifact-ids: ${{ needs.select.outputs.artifact }}
+          github-token: ${{ github.token }}
+          run-id: ${{ env.QUALIFICATION_RUN }}
+          path: ${{ runner.temp }}/release-candidate
+          digest-mismatch: error
+      - name: Verify the complete candidate and create or verify the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python tools/release_candidate.py promote "$RUNNER_TEMP/release-candidate"
 
-          expected = os.environ["GITHUB_REF_NAME"].removeprefix("v")
-          package = json.loads(pathlib.Path("package.json").read_text(encoding="utf-8"))
-          plugin = json.loads(pathlib.Path("mpf/plugin.json").read_text(encoding="utf-8"))
-          if package["package_version"] != expected:
-              raise SystemExit(f"package.json version {package['package_version']} != tag {expected}")
-          if plugin["version"] != expected:
-              raise SystemExit(f"plugin.json version {plugin['version']} != tag {expected}")
-          PYCODE
-
-      - name: Log in to the container registry
-        uses: docker/login-action@v4
+  refresh-harness:
+    name: Refresh the shared Cura harness image
+    needs: publish
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+      packages: write
+    concurrency:
+      group: release-harness-image
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ github.token }}
-
-      - name: Build and publish the harness image
-        uses: docker/build-push-action@v7
+      - uses: docker/build-push-action@v7
         with:
           context: tools/harness
           push: true
           tags: |
             ghcr.io/${{ github.repository_owner }}/mpf-cura-harness:latest
             ghcr.io/${{ github.repository_owner }}/mpf-cura-harness:sha-${{ github.sha }}
-
-  ci:
-    name: Release checks and Cura gate
-    needs: prepare
-    uses: ./.github/workflows/ci.yml
-    with:
-      tag_release: true
-      release_gate: true
-    secrets: inherit
-
-  publish:
-    name: Prepare release assets
-    needs: ci
-    runs-on: ubuntu-26.04
-    steps:
-      - name: Check out tagged source
-        uses: actions/checkout@v7
-
-      - name: Download built artifacts
-        uses: actions/download-artifact@v8
-        with:
-          name: package-artifacts
-          path: dist/
-
-      - name: Set up Python
-        uses: actions/setup-python@v7
-        with:
-          python-version: "3.11"
-
-      - name: Stage pinned optional runtime assets
-        run: |
-          if [[ "$GITHUB_REF_NAME" == "v5.4.0" ]]; then
-            python tools/stage_runtime_mirror.py "$RUNNER_TEMP/runtime-assets"
-          else
-            python tools/stage_runtime_mirror.py "$RUNNER_TEMP/runtime-assets" --source-release v5.4.0
-          fi
-          python tools/stage_runtime_mirror.py "$RUNNER_TEMP/runtime-assets" --verify-only
-
-      - name: Stage verified runtime source and notices
-        run: |
-          python tools/stage_runtime_companion.py "$RUNNER_TEMP/runtime-assets" "$GITHUB_REF_NAME"
-          python tools/stage_runtime_companion.py "$RUNNER_TEMP/runtime-assets" "$GITHUB_REF_NAME" --verify-only
-
-      - name: Stage verified Intel WebRTC wheel, source and notices
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          python tools/stage_webrtc_intel_release.py "$RUNNER_TEMP/runtime-assets"
-          python tools/stage_webrtc_intel_release.py "$RUNNER_TEMP/runtime-assets" --verify-only
-
-      - name: Extract release notes from changelog
-        run: |
-          python - <<'PY' > /tmp/release-notes.md
-          import os
-          import pathlib
-          from tools.stage_runtime_companion import SOURCE_TAG
-
-          version = os.environ["GITHUB_REF_NAME"].removeprefix("v")
-          text = pathlib.Path("CHANGELOG.md").read_text(encoding="utf-8")
-          marker = f"## {version}\n"
-          if marker not in text:
-              raise SystemExit(f"CHANGELOG.md has no section for {version}")
-          section = text.split(marker, 1)[1]
-          section = section.split("\n## ", 1)[0].strip()
-          print(section)
-          print("\nOptional runtime source, build material and third-party notices: "
-                f"[runtime-source-and-notices-{os.environ['GITHUB_REF_NAME']}.tar.gz]"
-                f"(https://github.com/shallax/MoonrakerPrintFollower/releases/download/"
-                f"{os.environ['GITHUB_REF_NAME']}/runtime-source-and-notices-"
-                f"{os.environ['GITHUB_REF_NAME']}.tar.gz). "
-                f"The unchanged archive retains its original {SOURCE_TAG} directory provenance.")
-          print("\nIntel macOS WebRTC [wheel sources, notices and build provenance]"
-                f"(https://github.com/shallax/MoonrakerPrintFollower/releases/download/"
-                f"{os.environ['GITHUB_REF_NAME']}/webrtc-intel-source-and-notices.tar.gz).")
-          PY
-
-      - name: Create or update draft GitHub release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          VERSION="${GITHUB_REF_NAME#v}"
-          CURA="dist/MoonrakerPrintFollower-v${VERSION}.curapackage"
-          SOURCE="dist/MoonrakerPrintFollower-v${VERSION}-source.zip"
-          WHEEL="dist/library/moonraker_toolpath-${VERSION}-py3-none-any.whl"
-          test -f "$WHEEL"
-          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            DRAFT="$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft)"
-            if [[ "$DRAFT" != "true" ]]; then
-              echo "::error::Refusing to replace assets on a published release"
-              exit 1
-            fi
-            gh release upload "$GITHUB_REF_NAME" "$CURA" "$SOURCE" "$WHEEL" "$RUNNER_TEMP/runtime-assets/"* --clobber
-          else
-            gh release create "$GITHUB_REF_NAME" "$CURA" "$SOURCE" "$WHEEL" "$RUNNER_TEMP/runtime-assets/"* \
-              --draft --verify-tag \
-              --title "Moonraker Print Follower $GITHUB_REF_NAME" \
-              --notes-file /tmp/release-notes.md
-          fi
-
-      - name: Verify uploaded runtime asset digests
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python tools/verify_runtime_release.py "$GITHUB_REF_NAME" --require-companion
