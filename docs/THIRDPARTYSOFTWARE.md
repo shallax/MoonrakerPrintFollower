@@ -22,7 +22,10 @@ the same interpreter notices and integrity checks as STEP import.
 ## Optional downloads
 
 WebRTC setup downloads the wheels listed in
-`monitor/camera/webrtc-wheels.json` from PyPI after consent. The wheel
+`monitor/camera/webrtc-wheels.json` after consent. Wheels come from PyPI,
+except for the Intel macOS `cryptography` wheel built from upstream source
+and hosted on the plugin release with its [source and notices](RUNTIME_MIRROR.md).
+The wheel
 archives retain their upstream licence and bundled library notices. The
 manifest records the exact versions, URLs and SHA-256 hashes.
 

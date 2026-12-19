@@ -7,6 +7,32 @@ requires the corresponding-source and notices companion plus a full direct-URL
 download check. Binary/model payloads stay outside the plugin package and Git
 history.
 
+## Intel macOS WebRTC wheel
+
+WebRTC normally uses upstream wheels from PyPI. Upstream `cryptography`
+no longer publishes Intel macOS wheels, so those three Cura Python targets
+use a downstream wheel from this repository's release only. It is built on
+`macos-15-intel` from the exact upstream `cryptography` and OpenSSL source
+archives, with pinned Rust, Python and wheel-build inputs. The workflow tests
+one ABI3 wheel on Intel CPython 3.10, 3.11 and 3.12 before uploading it.
+It does not publish a release or install build tools on Cura users' machines.
+
+When updating the WebRTC pins, review the successful **Intel WebRTC wheel**
+run and record its ID, commit and the exact sizes and SHA-256 digests of the
+wheel and its source/notices archive in `webrtc-intel-release.json`. Then
+regenerate the 15-target lock with
+`python tools/generate_webrtc_wheels.py --intel-wheel /path/to/verified.whl`.
+The installer accepts that one GitHub Release artifact only on Intel macOS
+and still enforces the wheel digest, exact size and HTTPS redirect origin.
+
+Release staging verifies both Intel assets independently of the unchanged
+older runtime companion. For the first publication it retrieves the
+successful, pinned Intel workflow's artifacts; subsequent releases can copy
+the exact bytes from the pinned public release. The Intel companion contains
+the upstream sources, Rust dependency sources and notices, and the build
+recipe and provenance. Run the release verifier with `--public-downloads`
+after publication, including after a same-version replacement.
+
 ## Publication record
 
 The public `v5.4.0` release was published on 12 October 2026. Its assets include

@@ -4,6 +4,9 @@ Moonraker Print Follower is licensed under the GNU General Public License versio
 
 ## 6.0.2
 
+- Update the optional WebRTC runtime to patched aiohttp, pyOpenSSL and
+  cryptography releases while retaining Intel macOS support with a verified
+  Intel wheel built from upstream source.
 - Automatically detect Creality WebRTC signaling URLs and Moonraker
   `webrtc-go2rtc` and `webrtc-mediamtx` webcams. Offer an in-app, consent-based
   download of the pinned WebRTC packages when needed. Existing MJPEG and
