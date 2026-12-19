@@ -3,6 +3,7 @@
 # Licensed under GNU GPLv3 (version 3 only); see LICENSE.
 #
 # Selected Git history (newest first; oldest and latest two content changes):
+# 2026-12-18 — 6.0.2: Verify background refreshes never query endstops.
 # 2026-10-08 Add toolhead materials, scene reflections and fan animation
 # 2026-10-01 Revert "mpf's subpackages are capitalised"
 # 2026-09-27 Reduce layer-load overhead and split isolated test domains
@@ -436,30 +437,21 @@ class MonitorAuxTests(harness.MonitorAuxTests):
 
 
 class MonitorLaneTests(harness.MonitorLaneTests):
-    def test_the_endstop_poll_waits_for_a_ready_klippy_and_an_idle_printer(self):
+    def test_background_refresh_never_queries_endstops(self):
         self.activate()
-        self.data._update(server={"klippy_state": "shutdown"})
-        before = len(self.client.transport.sent)
-        self.data.refresh_endstops()
-        self.assertEqual(before, len(self.client.transport.sent), "klippy is not ready")
-        self.data._update(server={"klippy_state": "ready"},
-                          core={"print_stats": {"state": "printing"}})
-        self.data.refresh_endstops()
-        self.assertEqual(before, len(self.client.transport.sent), "the toolhead must not dwell")
-        self.data._update(core={"print_stats": {"state": "standby"}})
-        self.data.refresh_endstops()
-        item = self.request_to("endstops")
-        item.callback({"result": {"x": "open"}}, None)
-        self.assertEqual({"x": "open"}, dict(self.data.snapshot.endstops))
-
-    def test_a_failed_endstop_poll_keeps_the_last_known_states(self):
-        self.activate()
-        self.data._update(server={"klippy_state": "ready"},
-                          core={"print_stats": {"state": "standby"}},
-                          endstops={"x": "TRIGGERED"})
-        self.data.refresh_endstops()
-        self.request_to("endstops").callback({"result": {}}, "timeout")
-        self.assertEqual({"x": "TRIGGERED"}, dict(self.data.snapshot.endstops))
+        self.data._update(server={"klippy_state": "ready"})
+        for mode in ("http", "websocket"):
+            self.client.effective_feed_mode = mode
+            self.client.rpc_ok = mode == "websocket"
+            for state in ("standby", "complete", "cancelled", "printing", "paused", ""):
+                with self.subTest(mode=mode, state=state):
+                    self.data._update(core={"print_stats": {"state": state}})
+                    self.data.refresh_all()
+                    self.data._connection_changed(True, "connected")
+                    for timer in self.data._timers.values():
+                        timer.timeout.emit()
+                    self.assertFalse(any("endstop" in item.path for item in self.client.transport.sent))
+                    self.assertFalse(any("endstop" in method for method, _, _ in self.client.rpcs))
 
     def test_power_system_and_webcam_replies_project_into_the_snapshot(self):
         self.activate()

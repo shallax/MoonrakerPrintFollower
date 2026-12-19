@@ -21,6 +21,18 @@ the same interpreter notices and integrity checks as STEP import.
 
 ## Optional downloads
 
+WebRTC setup downloads the wheels listed in
+`monitor/camera/webrtc-wheels.json` from PyPI after consent. The wheel
+archives retain their upstream licence and bundled library notices. The
+manifest records the exact versions, URLs and SHA-256 hashes.
+
+| Software | Purpose and source | Licence |
+| --- | --- | --- |
+| aiortc | [WebRTC client](https://github.com/aiortc/aiortc) | BSD-3-Clause |
+| aiohttp | [HTTP and WebSocket signaling](https://github.com/aio-libs/aiohttp) | Apache-2.0 |
+| PyAV | [Video decoding](https://github.com/PyAV-Org/PyAV) | BSD-3-Clause; bundled FFmpeg libraries retain their own licences |
+| cryptography and pyOpenSSL | [Cryptography](https://github.com/pyca/cryptography), [pyOpenSSL](https://github.com/pyca/pyopenssl) | Apache-2.0 / BSD-3-Clause and Apache-2.0, respectively |
+
 | Software | Purpose and source | Licence |
 | --- | --- | --- |
 | Obico / The Spaghetti Detective failure-detection model | [Obico source](https://github.com/TheSpaghettiDetective/obico-server), including the [ONNX model reference](https://github.com/TheSpaghettiDetective/obico-server/blob/release/ml_api/model/model-weights.onnx.url) | [AGPL-3.0](https://github.com/TheSpaghettiDetective/obico-server/blob/release/LICENSE) |

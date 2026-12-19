@@ -1,5 +1,56 @@
 # TESTING.md — the real-Cura UI test harness
 
+## 6.0.2 validation
+
+The isolated macOS suite passed 6,391 tests in 301 processes on 18 December
+2026. QML structure and engine checks, Ruff, Cura package and Marketplace
+source parity, and installed library checks passed. Four additional local
+WebRTC loopback tests passed with the optional dependencies installed,
+covering Creality, go2rtc, WHEP and WHEP negotiation failure. These tests use
+simulated peers. Physical Creality playback, reconnection and Klipper idle
+timeout behaviour still need confirmation on a printer.
+
+The loopback suite also checks that go2rtc rejects signaling redirects and
+ends negotiation when the answer deadline or early ICE candidate limit is hit.
+The WHEP loopback decodes an H.264 keyframe spanning more than 256 RTP
+packets to catch a connected-but-blank camera when reassembly drops the keyframe.
+The HTTPS and WSS loopbacks use the bundled CA trust path and reject an untrusted
+peer. The HTTPS loopback also decodes the large keyframe through a WHEP
+endpoint that requires an API key. A redirect is neither followed nor treated
+as a WHEP session to retire.
+Cura 5.14.1 on macOS decoded a physical 1080p MediaMTX camera both on the LAN
+and through an authenticated HTTPS proxy.
+The receive-buffer test checks that the WebRTC peer can grow a small UDP
+socket buffer without shrinking a larger one. A physical-camera comparison
+on macOS measured fewer missing RTP packets with the larger UDP buffer; it
+did not eliminate packet loss.
+The frame-delivery test holds RGB conversion open while video keeps arriving
+and checks that only the newest waiting frame is converted when it catches up.
+The ICE route test checks that the OS-routed interface is tried first while
+alternate interfaces remain eligible, including when a route cannot be probed.
+On the physical 1080p MediaMTX LAN camera at a 30 FPS target, the packaged
+receiver in Cura 5.14.1 (macOS arm64, Python 3.12) selected the OS route on a
+Mac with two eligible interfaces. It delivered 28.95 FPS at the display
+callback over 50 seconds, with no gaps in 36,443 RTP packets and a longest
+callback gap of 48 ms. This measurement is specific to the tested LAN.
+
+Run `make run_tests`, `make package` and `make library` for the local
+checks. The tag workflow runs the full release gate, including installed-Cura
+and platform coverage. The Linux Python 3.12 coverage job and the local
+development toolchains install the WebRTC test dependencies so the loopback
+tests contribute to the unchanged 95% per-file gate. For an existing native
+development environment, rerun `make dev_install` before `make coverage`.
+Cura's runtime still requires opt-in setup where the packages are missing.
+
+The Monitor regression in `tests/test_preview_monitor_data.py` checks that
+refreshes and timer ticks never query endstops in either transport mode,
+including standby, complete, cancelled, printing and paused states. Run
+`make run_tests` for the isolated suite and `make package` and `make library`
+for the release artifact checks. The tag workflow runs the full release gate.
+
+The canonical amd64 committed-image comparison passed after refreshing the
+What's New capture for 6.0.2.
+
 ## Validation workflow
 
 Use `make all` for the complete local gate and `make coverage` for the coverage
@@ -627,7 +678,7 @@ REAL protocols over real TCP, in both transports:
 - **HTTP**: every endpoint the plugin actually calls, both lanes the
   plugin uses (commands, console store, files
   list/upload/download/move/delete/print/start, metascan, metadata,
-  thumbnails, history/recents, database items, endstops, power,
+  thumbnails, history/recents, database items, power,
   restarts, webcams) plus an MJPEG camera endpoint serving two
   dialects (with/without Content-Length, boundary variants, a slow
   first frame — the hard variant is the default).
@@ -950,7 +1001,7 @@ reconnect, disconnected disables every control); **status** —
 printer status (every print_stats state,
 progress/layer/position/elapsed, filament totals, last-action row);
 **temperatures** — temperatures/fans/sensors (targets, fan controls,
-sensor hide/show, mini chart, runout, endstops); **console** —
+sensor hide/show, mini chart, runout); **console** —
 console (send/response, error lines and the collapsed bell, clear,
 scroll-to-prompt, recall, store backfill once, resize);
 **webcams** — camera (first load, selector, rotation/flip
@@ -1089,17 +1140,11 @@ SimulationView is the ACTIVE view (the Preview stage click).
   capture, duration, the delivery record and the mechanism-derived
   evidence class).
 - The boot-time discovery intermittency (2026-09-13): the cold-boot
-  race that kept the endstops (and sometimes webcams and
-  temperatures) empty is closed on two fronts. The plugin now runs a
-  discovery watchdog — three seconds after the connect, a chain that
+  race that kept webcams and temperatures empty is closed by a
+  discovery watchdog. Three seconds after the connect, a chain that
   never armed (no objects list, no wanted object's data) is re-fired
   once through the same re-subscribe the Klippy-ready broadcast uses
   (ARCHITECTURE.md pins the contract; the Qt suite tests the heal).
-  And the c-group's red turned out to be a miscalibrated
-  expectation, not the race: the endstop summary only says "Not
-  homed yet" when the items are EMPTY while connected, so the
-  scenario now asserts the rendered items — the temperatures group runs green
-  consistently.
 - The red-run rule: a scenario that has never been observed failing
   is not evidence. **AMENDED (2026-09-15):** nothing red is
   committed to git — the red evidence is produced live per run by

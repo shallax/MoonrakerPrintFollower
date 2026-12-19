@@ -161,7 +161,7 @@ are visible; a Python 3.14 patch release difference is acceptable.
   `tools/build_marketplace_source.py` (Marketplace ZIP), verified by the
   matching verify tools; CI uploads both as artifacts.
 - Seeded capture content: `tools/capture_monitor.py` feeds the dashboard
-  with a bed mesh, endstop states, two console lines and ~10 minutes of
+  with a bed mesh, two console lines and ~10 minutes of
   synthetic temperature history (patching the model instance's own time
   module — never the global one), grabs a fourth scene with the chart
   pop-over open, and asserts the mini-chart region contains painted
@@ -252,9 +252,10 @@ are visible; a Python 3.14 patch release difference is acceptable.
   links; `dist/screenshots/` is only the harness's working directory. The CI
   **Screenshot sync**
   job enforces this on every push: it rebuilds the pinned image,
-  regenerates the captures inside it and fails byte-for-byte if the
-  committed copies are stale (extra hand-captured files are allowed and
-  never checked). The native build jobs also run capture scripts as a
+  regenerates the captures inside it and rejects stale committed copies.
+  The comparison permits sparse RGB rounding differences of up to 32 pixels,
+  with at most 2 levels per channel. Extra hand-captured files are allowed
+  and never checked. The native build jobs also run capture scripts as a
   render smoke test (each script fails on a blank capture) and retain their
   PNGs as artifacts. These capture the 2-D UI
   only: the 3-D Preview (bed-mesh overlay on a rendered model) needs a
@@ -386,6 +387,9 @@ users do not need that compiler. `make generate_screenshots` writes
 pinned Linux image because host rasterisation and fonts can differ;
 `make BACKEND=docker generate_screenshots` refreshes those copies when
 needed. This is the same distinction as the Windows native leg.
+When the Ubuntu archive removes a pinned package version, refresh the exact
+versions in `Dockerfile`, rebuild the amd64 image, regenerate the committed
+captures and rerun the determinism and committed-image comparisons.
 
 `make install_hooks` installs the native checks. `make dev_up`,
 `make dev_down`, and `make docker_exec` are available when
@@ -1033,7 +1037,7 @@ transcription drift):
   SDK 8.7-8.13).
 Once the workflow's tag-built artifacts exist, unpack the curapackage and
 grep the shipped QML/Python for the verification markers — no `BISECT`,
-no `visible: false` console gate, `GET` (not POST) on the endstop query,
+no `visible: false` console gate or endstop query,
 no `~` backup files — before announcing; a stale local `dist/` build can
 look identical to the real artifact by eye.
 

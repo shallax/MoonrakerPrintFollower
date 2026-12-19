@@ -3,10 +3,11 @@
 // Licensed under GNU GPLv3 (version 3 only); see LICENSE.
 //
 // Selected Git history (newest first; oldest and latest two content changes):
+// 2026-12-18 — 6.0.2: Remove the Toolhead Endstops readout.
 // 2026-10-01 [d8cf321] Revert "mpf's subpackages are capitalised"
 // 2026-09-30 [f425547] mpf's subpackages are capitalised
 // 2026-09-15 [9688428] 4.3.0 extraction: the Toolhead section — ToolheadSection.qml owns the jog pad, the
-//   extrusion controls, the endstops and the status rows as a property-driven component; the dashboard pins
+//   extrusion controls and the status rows as a property-driven component; the dashboard pins
 //   retarget same-pass
 
 import QtQuick 2.15
@@ -17,7 +18,7 @@ import "../../widgets"
 import "../../resources/theme"
 
 // The Toolhead section (4.3.0 extraction): the header, the readouts,
-// the homing rows, the endstops and the status rows moved out of the
+// the homing rows and the status rows moved out of the
 // dashboard as one property-driven component. The jog pad and the
 // extrusion cluster are their own leaves: each owns its controls and
 // this host owns the reports they sit among.
@@ -282,54 +283,6 @@ ColumnLayout {
 
         ExtrusionControls {
             printerModel: root.printerModel
-        }
-
-        // The endstop readout sits BELOW the jog pad
-        // (the panel): the chips arrive at the first
-        // homing of a session, and appearing above
-        // the pad shifted it under the pointer — the
-        // original hazard family. It is a tri-state:
-        // values only exist after the first homing,
-        // so an empty list says so instead of
-        // reading as a bug; TRIGGERED axes get the
-        // normal text colour, open axes stay muted.
-        UM.Label {
-            // Pin names like STEPPER_X are not
-            // self-evidently endstops — the block
-            // gets its own bold title, like the
-            // MCUs section (the ruling).
-            // The title stays always: it labels the
-            // chips too.
-            text: "Endstops"
-            font: UM.Theme.getFont("medium_bold")
-            color: UM.Theme.getColor("text")
-        }
-        UM.Label {
-            Layout.fillWidth: true
-            height: 36 * screenScaleFactor
-            // The summary line yields to the chips
-            // once they exist — they ARE the
-            // readout, and a bare emdash beside
-            // them read as an error (the
-            // live report). The chips sit below the
-            // jog pad, so this follows their
-            // accepted appearance carve-out.
-            visible: root.printerModel == null || root.printerModel.endstopItems.length === 0
-            text: root.printerModel != null ? (root.printerModel.endstopSummary.length > 0 ? root.printerModel.endstopSummary : "—") : "—"
-            color: UM.Theme.getColor("text")
-            elide: Text.ElideRight
-            wrapMode: Text.NoWrap
-        }
-        Flow {
-            Layout.fillWidth: true
-            spacing: UM.Theme.getSize("default_margin").width
-            Repeater {
-                model: root.printerModel != null ? root.printerModel.endstopItems : []
-                UM.Label {
-                    text: modelData.name + ": " + modelData.state
-                    color: modelData.triggered ? UM.Theme.getColor("text") : UM.Theme.getColor("text_inactive")
-                }
-            }
         }
 
         GridLayout {

@@ -3,6 +3,7 @@
 # Licensed under GNU GPLv3 (version 3 only); see LICENSE.
 #
 # Selected release and Git history (newest first; original provenance retained):
+# 2026-12-18 — 6.0.2: Remove endstop formatting coverage.
 # 2026-10-20 — 6.0.0: Read printer-object families from their protocol owner.
 # 2026-10-18 — 6.0.0: Exercise decoded camera freshness, recovery state and URL handling.
 # 2026-10-04 Harden local detection and add per-print mute and monitored regions
@@ -37,7 +38,7 @@ from unittest.mock import patch
 import mpf
 
 from mpf.files.browser.FileFormatting import (file_disk_text, file_duration_short, file_filament, file_row_payload, file_size, file_temperature, file_timestamp)
-from mpf.monitor.MonitorFormatting import chart_label, chart_temperature_objects, core_values, day_offset_suffix, duration, endstop_values, estimate_remaining, factor_percent, filament_diameter, filament_total_mm_from_file, friendly, layer_readout, height_readout, literal_default, mesh_profiles, number, parse_bed_mesh, parse_mcu_stats, peripheral_values, preview_eta_text, print_job_caption, result, format_bytes, normalise_mesh, filament_total_mm_from_gcode, infer_macro_parameters, preview_block, preview_temperature_pair
+from mpf.monitor.MonitorFormatting import chart_label, chart_temperature_objects, core_values, day_offset_suffix, duration, estimate_remaining, factor_percent, filament_diameter, filament_total_mm_from_file, friendly, layer_readout, height_readout, literal_default, mesh_profiles, number, parse_bed_mesh, parse_mcu_stats, peripheral_values, preview_eta_text, print_job_caption, result, format_bytes, normalise_mesh, filament_total_mm_from_gcode, infer_macro_parameters, preview_block, preview_temperature_pair
 from mpf.moonraker.PrinterObjects import fan_writable, object_kind, wanted_object
 from mpf.monitor.MonitorPermissions import (Observation, R_ALREADY_PAUSED, R_ALREADY_PRINTING,
                                         R_BUSY, R_CLEARED_PAUSE, R_DISCONNECTED, R_ESTOPPED,
@@ -504,13 +505,6 @@ class MonitorFormattingCoverageTests(unittest.TestCase):
         paused = self._core_snapshot(state="paused")
         self.assertEqual(core_values(paused, physical, True)["monitorEta"], "Paused")
         self.assertEqual(core_values(paused, physical, True)["monitorEtaBasis"], "")
-
-    def test_endstop_values_skips_blank_states_and_silences_a_disconnected_summary(self):
-        snapshot = SimpleNamespace(endstops={"x": "  ", "y": "open"})
-        values = endstop_values(snapshot)
-        self.assertEqual([item["name"] for item in values["endstopItems"]], ["Y"])
-        self.assertEqual(values["endstopSummary"], "")
-        self.assertEqual(endstop_values(SimpleNamespace(endstops={}), connected=False)["endstopSummary"], "")
 
     def test_parse_mcu_stats_accepts_maps_and_klipper_strings(self):
         self.assertEqual(parse_mcu_stats({"freq": "40000000", "mcu_awake": "bad"}), {"freq": 40000000.0})

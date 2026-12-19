@@ -3,6 +3,7 @@
 # Licensed under GNU GPLv3 (version 3 only); see LICENSE.
 #
 # Selected Git history (newest first; oldest and latest two content changes):
+# 2026-12-18 — 6.0.2: Verify WebRTC frame delivery, reconnects and setup failures.
 # 2026-10-18 — 6.0.0: Require raster camera painting on macOS and retain FBO requests elsewhere.
 # 2026-10-04 Harden local detection and add per-print mute and monitored regions
 # 2026-10-03 Keep a stale signal visible, contain the camera seam, and give alerts reach
@@ -11,7 +12,7 @@
 """Camera pipeline integration contracts, isolated by test-file process."""
 import time
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from tests.mjpg_test_support import QT_AVAILABLE
 
 if QT_AVAILABLE:
@@ -25,6 +26,80 @@ if QT_AVAILABLE:
 
 @unittest.skipUnless(QT_AVAILABLE, "Qt runtime required")
 class MoonrakerMJPGImageTests(unittest.TestCase):
+    def test_web_rtc_handoff_keeps_only_the_latest_frame(self):
+        self.item._rtc_generation = 7
+        frames = [QImage(2, 2, QImage.Format.Format_RGB888) for _ in range(10)]
+        for frame in frames:
+            self.item._queue_rtc_frame(frame, 7)
+        self.assertIs(self.item._rtc_pending[0], frames[-1])
+        self.assertTrue(self.item._rtc_wake_pending)
+        self.item._stop_rtc()
+        self.item._queue_rtc_frame(frames[0], 7)
+        self.assertIsNone(self.item._rtc_pending)
+
+    def test_web_rtc_retries_then_delivers_a_frame_without_reusing_old_callbacks(self):
+        controller = QObject()
+        controller.cameraSignalingKey = Mock(side_effect=["first-key", "second-key", "second-key"])
+        self.item.cameraController = controller
+        self.item.webRtcMode = "whep"
+        image = QImage(4, 3, QImage.Format.Format_RGB888)
+        image.fill(QColor("red"))
+        with patch.object(mjpg_module, "WebRtcStream") as stream_type:
+            first, second, retry = (Mock() for _ in range(3))
+            stream_type.side_effect = [first, second, retry]
+            self.item.start()
+            self.item.start()
+            first.start.assert_called_once_with()
+            first_url, dialect, key, first_frame, first_failure, interval = stream_type.call_args.args
+            self.assertEqual((first_url, dialect, key), (self.item.source.toString(), "whep", "first-key"))
+            self.assertGreater(interval(), 0)
+            self.item.targetFps = 10
+            self.assertAlmostEqual(interval(), 0.1)
+
+            next_url = QUrl("http://127.0.0.1:1/other")
+            self.item.source = next_url
+            first.stop.assert_called_once_with()
+            second.start.assert_called_once_with()
+            self.assertEqual(stream_type.call_args.args[:3], (next_url.toString(), "whep", "second-key"))
+            first_frame(image)
+            first_failure("ImportError")
+            self._drain(1)
+            self.assertEqual(self.item.webRtcError, "")
+            self.assertEqual(self.item.imageWidth, 0)
+
+            stream_type.call_args.args[4]("TimeoutError")
+            self.assertTrue(self._drain_until(self.item._rtc_retry.isActive))
+            self.assertIn("Retrying", self.item.webRtcError)
+            self.item._rtc_retry.timeout.emit()
+            second.stop.assert_called_once_with()
+            retry.start.assert_called_once_with()
+            self.assertIn("Retrying", self.item.webRtcError)
+            stream_type.call_args.args[3](image)
+            self.assertTrue(self._drain_until(lambda: self.item.imageWidth == 4))
+            self.assertEqual(self.item.imageHeight, 3)
+            self.assertEqual(self.item.webRtcError, "")
+            self.assertEqual(self.nam.requests, [])
+            self.item.stop()
+            retry.stop.assert_called_once_with()
+            self.assertFalse(self.item._rtc_retry.isActive())
+
+    def test_web_rtc_import_failure_offers_setup_without_retrying(self):
+        controller = QObject()
+        controller.webRtcRuntimeFailed = Mock()
+        controller.webRtcSetupAvailable = True
+        self.item.cameraController = controller
+        self.item.webRtcMode = "creality"
+        with patch.object(mjpg_module, "WebRtcStream") as stream_type:
+            self.item.start()
+            stream_type.call_args.args[4]("ImportError")
+            self.assertTrue(self._drain_until(lambda: bool(self.item.webRtcError)))
+            controller.webRtcRuntimeFailed.assert_called_once_with()
+            self.assertIn("Set it up", self.item.webRtcError)
+            self.assertFalse(self.item._rtc_retry.isActive())
+            self.item.stop()
+            self.item.webRtcMode = ""
+            self.assertEqual(self.item.webRtcError, "")
+
     def setUp(self):
         self._rt = runtime()
         self.qt = self._rt.__enter__()

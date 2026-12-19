@@ -3,6 +3,7 @@
 # Licensed under GNU GPLv3 (version 3 only); see LICENSE.
 #
 # Selected release and Git history (newest first; original provenance retained):
+# 2026-12-18 — 6.0.2: Select the WebRTC signaling dialect from the webcam configuration.
 # 2026-10-18 — 6.0.0: Preserve IPv6 literals when constructing camera bridge URLs.
 # 2026-10-01 Revert "mpf's subpackages are capitalised"
 # 2026-09-30 mpf's subpackages are capitalised
@@ -18,6 +19,7 @@ from PyQt6.QtNetwork import QHostAddress
 from UM.Logger import Logger
 
 from .CameraBridge import CameraBridge
+from .WebRtcStream import camera_transport
 from ...moonraker.MoonrakerProtocol import same_origin
 
 # The FPS control's bounds. The ceiling is the SELECTED CAMERA's own
@@ -96,6 +98,7 @@ class MonitorCamera(QObject):
                 MonitorCamera.identity(camera, index),
                 str(camera.get("name") or ""),
                 str(camera.get("stream_url") or ""),
+                str(camera.get("service") or ""),
                 str(camera.get("snapshot_url") or ""),
                 str(camera.get("rotation") or ""),
                 bool(camera.get("flip_horizontal", False)),
@@ -210,6 +213,7 @@ class MonitorCamera(QObject):
         self._fps = min(maximum, _clamp_fps(getattr(config, "camera_fps", DEFAULT_MAX_FPS), DEFAULT_MAX_FPS))
         snapshot = str(camera.get("snapshot_url") or "").strip()
         snapshot_available = bool(snapshot) and self._valid_camera_url(snapshot)
+        dialect = camera_transport(camera, camera.get("stream_url") or config.camera_url or "")
         snapshot_mode = snapshot_available and self._fps <= SNAPSHOT_MAX_FPS
         stream = snapshot if snapshot_mode else str(camera.get("stream_url") or config.camera_url or "")
         # Absolute stream URLs may only be http/https, and
@@ -220,7 +224,10 @@ class MonitorCamera(QObject):
         if stream and not self._valid_camera_url(stream):
             stream = ""
         self._url = urljoin(config.url.rstrip("/") + "/", stream) if stream and self._data.active else ""
-        self._url = self._bridge_url(config, self._url)
+        if dialect and not snapshot_mode:
+            self._retire_bridge()
+        else:
+            self._url = self._bridge_url(config, self._url)
         if config.camera_disabled:
             # The diagnostics kill-switch: no stream URL, so Cura's
             # loader never fetches — the leak-battery's camera-off
@@ -259,6 +266,7 @@ class MonitorCamera(QObject):
             "cameraSnapshotMaxFps": SNAPSHOT_MAX_FPS,
             "cameraSnapshotAvailable": snapshot_available,
             "cameraSnapshotMode": snapshot_mode,
+            "cameraWebrtcMode": dialect if not snapshot_mode else "",
         }
         self.changed.emit()
 
@@ -297,6 +305,10 @@ class MonitorCamera(QObject):
         re-select revived the frozen stream)."""
         self._key = None
         self._restore_selection(self._config(), self._data.snapshot.webcams)
+
+    def signaling_key(self, url):
+        config = self._config()
+        return config.api_key if same_origin(config.url, url) else ""
 
     def _bridge_url(self, config, url):
         # A camera behind the header-auth proxy cannot render through

@@ -3,6 +3,7 @@
 # Licensed under GNU GPLv3 (version 3 only); see LICENSE.
 #
 # Selected Git history (newest first; oldest and latest two content changes):
+# 2026-12-18 — 6.0.2: Remove the endstop readout projection.
 # 2026-10-20 — 6.0.0: Consume printer-object classifications from their protocol owner.
 # 2026-10-07 Add Preview toolhead controls for 5.3.0
 # 2026-10-01 Revert "mpf's subpackages are capitalised"
@@ -463,22 +464,6 @@ def core_values(snapshot, physical, connected):
         "filamentUsed": filament_used,
         "filamentRemaining": filament_remaining,
     }
-
-
-def endstop_values(snapshot, connected=True):
-    """The endstop readout: per-axis pin states, or a summary when
-    nothing reported. The summary makes NO causal claim — an empty
-    set also describes a sensorless-homing printer (no endstop pins
-    exist at all) and a poll that has not landed; "not homed" was a
-    guess the live report disproved (homed axes, no pins)."""
-    states = snapshot.endstops or {}
-    items = []
-    for axis in sorted(states):
-        raw = str(states[axis]).strip()
-        if raw:
-            items.append({"name": axis.upper(), "state": raw, "triggered": raw.lower() == "triggered"})
-    summary = "" if items or not connected else "No endstop states reported."
-    return {"endstopItems": items, "endstopSummary": summary}
 
 
 def parse_mcu_stats(value):
